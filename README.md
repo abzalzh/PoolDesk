@@ -1,4 +1,5 @@
 # PoolDesk
+[![GitGem](https://gitgem.org/api/badge/github/abzalzh/PoolDesk.svg)](https://gitgem.org/github/abzalzh/PoolDesk)
 
 **Простая установка маппулов и коллекций для osu!stable.**  
 **An easy way to install mappools and collections in osu!stable.**
