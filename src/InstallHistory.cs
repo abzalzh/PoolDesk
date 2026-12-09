@@ -11,10 +11,13 @@ class OwnedFolder { public string Path=""; public List<OwnedFile> Files=new List
 class InstallReceipt {
     public string Id=Guid.NewGuid().ToString("N"); public DateTime Date=DateTime.UtcNow;
     public string Pool="",Stage="",Source="",Root="",Songs="",Collection="",State="Running",Log="";
+    public string JobId="";
+    public List<int> FailedSets=new();
     public bool CollectionCreated,CollectionCommitted,Undone;
     public string CollectionBefore="",CollectionAfter="";
     public List<string> AddedHashes=new List<string>(),Hashes=new List<string>();
     public List<string> Errors=new List<string>();
+    public List<string> Staging=new();
     public List<OwnedFolder> Folders=new List<OwnedFolder>();
     public int Completed,Skipped,Failed;
     internal string FilePath { get { return System.IO.Path.Combine(AppPaths.History,Id+".json"); } }
@@ -31,17 +34,23 @@ static class InstallHistory {
     }
     internal static string Sha(string path) { using(var s=File.OpenRead(path)) return Convert.ToHexString(SHA256.HashData(s)); }
     internal static string DbSha(string root) { string file=System.IO.Path.Combine(root,"collection.db"); return File.Exists(file)?Sha(file):""; }
-    internal static OwnedFolder Extract(string archive,string songs,int set,List<Chart> requested,InstallReceipt receipt,CancellationToken token,Action assertClosed=null) {
+    internal static OwnedFolder Extract(string archive,string songs,int set,List<Chart> requested,InstallReceipt receipt,CancellationToken token,Action assertClosed=null,Dictionary<int,string> verified=null) {
         assertClosed=assertClosed??Stable.Closed;
         string name="PoolDesk-"+set+"-"+Guid.NewGuid().ToString("N");
-        string final=System.IO.Path.Combine(songs,name),stage=final+".staging";
+        string final=System.IO.Path.Combine(songs,name);
+        string sibling=Directory.GetParent(Path.GetFullPath(songs))?.FullName??songs;
+        string stage=Path.Combine(sibling,".pooldesk-staging",name+".staging");
+        lock(receipt){receipt.Staging.Add(stage);receipt.Save();}
         Directory.CreateDirectory(songs);
         var folder=new OwnedFolder{Path=final}; var wanted=new HashSet<int>(requested.Select(m=>m.Id));
         long total=0; var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try {
+            assertClosed();
+            string stagingRoot=Directory.CreateDirectory(Path.GetDirectoryName(stage)).FullName;
+            if((File.GetAttributes(stagingRoot)&FileAttributes.ReparsePoint)!=0)throw new IOException("Linked staging directory.");
             Directory.CreateDirectory(stage);
-            using(var zip=ZipFile.OpenRead(archive)) {
-                if(zip.Entries.Count>20000) throw new InvalidDataException("Archive has too many files.");
+            using(var zip=InputPolicy.OpenArchive(archive)) {
+                InputPolicy.Archive(zip);
                 foreach(var entry in zip.Entries) {
                     token.ThrowIfCancellationRequested();
                     string relative=entry.FullName.Replace('/',System.IO.Path.DirectorySeparatorChar);
@@ -55,13 +64,17 @@ static class InstallHistory {
                     byte[] mapData=null;
                     if(beatmap) {
                         if(entry.Length>8*1024*1024) throw new InvalidDataException("Beatmap exceeds 8 MiB.");
-                        using(var input=entry.Open()) using(var memory=new MemoryStream()) { input.CopyTo(memory); mapData=memory.ToArray(); }
+                        using(var memory=new MemoryStream()) { InputPolicy.CopyEntry(entry,memory,token); mapData=memory.ToArray(); }
                         if(!wanted.Contains(LocalInventory.Id(mapData))) continue;
-                        folder.Hashes.Add(LocalInventory.Md5(mapData));
+                        string actual=LocalInventory.Md5(mapData);
+                        int mapId=LocalInventory.Id(mapData);
+                        if((verified!=null&&(!verified.TryGetValue(mapId,out var knownHash)||actual!=knownHash)) || requested.Any(m=>m.Id==mapId && !string.IsNullOrEmpty(m.Checksum) && !actual.Equals(m.Checksum,StringComparison.OrdinalIgnoreCase)) || folder.Hashes.Contains(actual))
+                            throw new InvalidDataException("Staged difficulty does not match the selection.");
+                        folder.Hashes.Add(actual);
                     }
                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(dest));
                     if(mapData!=null) File.WriteAllBytes(dest,mapData);
-                    else using(var input=entry.Open()) using(var output=File.Create(dest)) input.CopyTo(output);
+                    else using(var output=File.Create(dest)) InputPolicy.CopyEntry(entry,output,token);
                     folder.Files.Add(new OwnedFile{Relative=relative,Sha256=Sha(dest)});
                 }
             }
@@ -70,7 +83,8 @@ static class InstallHistory {
             assertClosed(); token.ThrowIfCancellationRequested(); Directory.Move(stage,final);
             return folder;
         } finally {
-            if(Directory.Exists(stage) && AppPaths.Inside(stage,songs) && System.IO.Path.GetFileName(stage).StartsWith("PoolDesk-")) Directory.Delete(stage,true);
+            if(Directory.Exists(stage) && AppPaths.Inside(stage,Path.Combine(sibling,".pooldesk-staging")) && Path.GetFileName(stage)==name+".staging") Directory.Delete(stage,true);
+            lock(receipt){receipt.Staging.Remove(stage);receipt.Save();}
         }
     }
     internal static List<string> Undo(InstallReceipt receipt,bool deleteMaps,int backups,Action assertClosed=null) {
@@ -80,7 +94,12 @@ static class InstallHistory {
         bool pending= !receipt.CollectionCommitted && receipt.CollectionAfter!="";
         if(pending && DbSha(receipt.Root)!=receipt.CollectionAfter && DbSha(receipt.Root)!=receipt.CollectionBefore) throw new IOException("Interrupted transaction and collection.db changed. Restore the relevant backup manually; automatic removal was stopped.");
         if(!receipt.Undone && (receipt.CollectionCommitted || pending&&DbSha(receipt.Root)==receipt.CollectionAfter)) {
-            CollectionStore.Mutate(receipt.Root,backups,doc=>CollectionStore.RemoveAdded(doc,receipt.Collection,receipt.AddedHashes.Where(x=>!shared.Contains(x)),receipt.CollectionCreated),null,assertClosed);
+            CollectionStore.Mutate(receipt.Root,backups,doc=>{
+                var actual=Convert.ToHexString(SHA256.HashData(CollectionStore.Write(doc)));
+                if(actual!=receipt.CollectionAfter && (receipt.AddedHashes.Any()||receipt.CollectionCreated))
+                    throw new IOException(UiText.Pick("После установки коллекции менялись. Откат остановлен. Проверь текущую коллекцию в менеджере.","Collections changed since installation. Rollback stopped. Inspect current membership in Collection Manager."));
+                CollectionStore.RemoveAdded(doc,receipt.Collection,receipt.AddedHashes.Where(x=>!shared.Contains(x)),receipt.CollectionCreated);
+            },null,assertClosed);
         }
         // Pass ownership to surviving installs before marking this receipt removed.
         foreach(var hash in receipt.AddedHashes.Where(shared.Contains)) {
@@ -94,6 +113,8 @@ static class InstallHistory {
         }
         receipt.Undone=true; receipt.State="Removed"; receipt.Save();
         if(deleteMaps) {
+            if(!OsuLocator.Valid(receipt.Root)||!string.Equals(Path.GetFullPath(receipt.Songs),Stable.Songs(receipt.Root),StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Songs directory changed. Owned folders were preserved.");
             var needed=new HashSet<string>(others.SelectMany(x=>x.Hashes).Concat(CollectionStore.Load(receipt.Root).Entries.SelectMany(x=>x.Hashes)),StringComparer.OrdinalIgnoreCase);
             foreach(var folder in receipt.Folders) {
                 try {

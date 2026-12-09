@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -18,12 +17,17 @@ class Window : DarkForm {
     readonly LinkLabel detailLink = new LinkLabel(), notice = new LinkLabel();
     readonly ComboBox stages = new DarkComboBox();
     readonly DataGridView list = new DataGridView();
+    readonly TextBox mapSearch = DeskUI.Input("", 258);
+    readonly ComboBox slotFamily = DeskUI.Combo();
+    readonly Dictionary<Chart, DataGridViewRow> visibleRows = new();
+    bool changingStage;
+    FlowLayoutPanel brand;
+    TableLayoutPanel detail;
     readonly SmoothProgress bar = new SmoothProgress();
     readonly Button open = ButtonOf(L.T("Открыть пул"),true), download = ButtonOf(L.T("Скачать все карты"),false),
         add = ButtonOf(L.T("Добавить в osu!"),true), start = ButtonOf(L.T("Установить"),true);
     readonly CheckBox create = new CheckBox();
-    readonly FlowLayoutPanel options = new FlowLayoutPanel(), stats = new FlowLayoutPanel();
-    readonly Label basis = new Label();
+    readonly FlowLayoutPanel options = new FlowLayoutPanel();
     readonly Button recent=ButtonOf("",false), slot=ButtonOf("",false), stagePicker=ButtonOf("",false);
     readonly Button languageButton = new Button();
     readonly Label subtitle;
@@ -48,7 +52,7 @@ class Window : DarkForm {
         return new Label { Text = text, ForeColor = color, AutoSize = true, Font = new Font("Segoe UI Variable Text",size), Margin = Padding.Empty };
     }
     public Window() {
-        Text = "PoolDesk 1.1.2 · osu!stable"; AutoScaleDimensions = new SizeF(96,96); AutoScaleMode = AutoScaleMode.Dpi;
+        Text = "PoolDesk "+BuildInfo.Version+" · osu!stable"; AutoScaleDimensions = new SizeF(96,96); AutoScaleMode = AutoScaleMode.Dpi;
         MinimumSize = new Size(780,640); Size = new Size(1120,880);
         StartPosition = FormStartPosition.CenterScreen; Font = new Font("Segoe UI Variable Text",10); BackColor = Bg; ForeColor = Ink;
         DoubleBuffered = true;
@@ -58,10 +62,10 @@ class Window : DarkForm {
             Size=new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
         };
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        var page = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(28,22,28,20), ColumnCount = 1, RowCount = 10 };
+        var page = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20,12,20,14), ColumnCount = 1, RowCount = 10 };
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); Body.Controls.Add(page);
         for(int i=0;i<10;i++) page.RowStyles.Add(i == 5 ? new RowStyle(SizeType.Percent,100) : new RowStyle(SizeType.AutoSize));
-        var brand = Row(); brand.Margin = new Padding(0,0,0,20);
+        brand = Row(); brand.Margin = new Padding(0,0,0,12);
         var mark = new PictureBox { Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(34,34), Margin = new Padding(0,0,10,0) };
         brand.Controls.Add(mark); var brandName = LabelOf("PoolDesk",Ink,17); brandName.Font = new Font("Segoe UI Semibold",17); brand.Controls.Add(brandName);
         subtitle = LabelOf(L.T("НЕОФИЦИАЛЬНЫЙ · OSU!STABLE"),Muted,9); subtitle.Margin = new Padding(16,10,0,0); brand.Controls.Add(subtitle); page.Controls.Add(brand,0,0);
@@ -69,25 +73,31 @@ class Window : DarkForm {
         source.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); source.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         StyleInput(link); link.Dock = DockStyle.Fill; link.AccessibleName = L.T("Ссылка на osu!Collector");
         link.PlaceholderText = "https://osucollector.com/tournaments/73/6-Digit-World-Cup";
-        source.ColumnCount=3; source.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        source.ColumnCount=4; source.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));source.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var files=ButtonOf(UiText.Pick("Файл…","File…"),false);source.Controls.Add(files,3,0);
+        files.Click+=async(s,e)=>{
+            int n=Choice.Pick(this,UiText.Pick("Файл маппула","Pool file"),new[]{UiText.Pick("Открыть JSON / CSV","Open JSON / CSV"),UiText.Pick("Экспорт JSON","Export JSON")});
+            if(n==0){var f=DeskUI.PickFile(this,PoolFiles.Filter,false);if(f!=null)await OpenFilePool(f);}
+            if(n==1&&pool!=null){var f=DeskUI.PickFile(this,"PoolDesk (*.json)|*.json",true,"pool.json");if(f!=null)await Run(()=>Task.Run(()=>PoolFiles.Save(pool,f)));}
+        };
         source.Controls.Add(recent,2,0);
         recent.Click+=delegate {
-            var entries=RecentPool.Read();
+            var entries=RecentPool.Read().Where(x=>Uri.TryCreate(x.Url,UriKind.Absolute,out var u)&&u.AbsolutePath.StartsWith("/tournaments/")).ToList();
             if(entries.Count==0) { DarkForm.ShowMessage(this,UiText.Pick("Здесь появятся открытые пулы.","Opened pools will appear here.")); return; }
             int i=Choice.Pick(this,recent.Text,entries.Select(x=>x.ToString()).ToArray());
             if(i>=0) { link.Text=entries[i].Url; open.PerformClick(); }
         };
         source.Controls.Add(link,0,0); open.Margin = Padding.Empty; source.Controls.Add(open,1,0); page.Controls.Add(source,0,1);
         title.Text = L.T("Твой следующий маппул"); title.Font = new Font("Segoe UI Semibold",24);
-        title.AutoSize = true; title.Margin = new Padding(0,20,0,16); title.MaximumSize = new Size(1000,0); page.Controls.Add(title,0,2);
+        title.AutoSize = true; title.Margin = new Padding(0,8,0,8); title.MaximumSize = new Size(1000,0); page.Controls.Add(title,0,2);
         var toolbar = Row(); toolbar.Margin = new Padding(0,0,0,12);
         stages.DropDownStyle = ComboBoxStyle.DropDownList; stages.Width = 230; stages.FlatStyle = FlatStyle.Flat;
         stages.BackColor = Surface; stages.ForeColor = Ink; stages.AccessibleName = L.T("Стадия турнира");
         stages.DrawMode = DrawMode.OwnerDrawFixed;
         stages.DrawItem += delegate(object sender,DrawItemEventArgs e) {
-            using(var brush = new SolidBrush(Surface)) e.Graphics.FillRectangle(brush,e.Bounds);
+            using(var brush = new SolidBrush(stages.BackColor)) e.Graphics.FillRectangle(brush,e.Bounds);
             if(e.Index >= 0) TextRenderer.DrawText(e.Graphics,stages.Items[e.Index].ToString(),Font,
-                new Rectangle(e.Bounds.X+6,e.Bounds.Y,e.Bounds.Width-6,e.Bounds.Height),Ink,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
+                new Rectangle(e.Bounds.X+6,e.Bounds.Y,e.Bounds.Width-6,e.Bounds.Height),stages.ForeColor,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
             e.DrawFocusRectangle();
         };
         stages.Margin = new Padding(0,5,16,0); stages.Visible=false; toolbar.Controls.Add(stages); toolbar.Controls.Add(stagePicker);
@@ -96,6 +106,16 @@ class Window : DarkForm {
             if(i>=0) stages.SelectedIndex=i;
         };
         toolbar.Controls.Add(download); toolbar.Controls.Add(add); toolbar.Controls.Add(slot);
+        var selected=ButtonOf(UiText.Pick("Действия со стадией…","Stage actions…"),false);
+        toolbar.Controls.Add(selected); selected.Click+=async(s,e)=>{
+            var chosen=list.SelectedRows.Cast<DataGridViewRow>().Select(r=>r.Tag as Chart).Where(m=>m!=null).ToList();
+            if(stages.SelectedItem == null) return;
+            int op=Choice.Pick(this,chosen.Count+L.T(" карт"),new[]{UiText.Pick("Установить выбранные","Install selected"),UiText.Pick("Скачать выбранные .osz","Download selected .osz"),UiText.Pick("Скачать всю стадию .osz","Download stage .osz")});
+            if(op is 0 or 1 && chosen.Count==0) {DarkForm.ShowMessage(this,UiText.Pick("Выбери карты в таблице (Ctrl или Shift).","Select difficulties in the table (Ctrl or Shift)."));return;}
+            if(op==0){string dest=DeskUI.Ask(this,L.T("Название коллекции"),collection.Text);if(dest!=null)await Transfer(true,null,dest,chosen);}
+            if(op==1)await Transfer(false,null,null,chosen);
+            if(op==2&&stages.SelectedItem is Stage round)await Transfer(false,null,null,round.Maps);
+        };
         slot.Click+=async delegate {
             if(pool == null) return;
             var slots = pool.SlotNames();
@@ -105,26 +125,24 @@ class Window : DarkForm {
             string name = Choice.CollectionName(this,pool.Name + " · " + slots[i],pool.SelectSlot(slots[i]).Maps.Count);
             if(name != null) await Transfer(true,slots[i],name);
         };
-        count.AutoSize = true; count.ForeColor = Muted; count.Margin = new Padding(4,10,0,0); toolbar.Controls.Add(count); page.Controls.Add(toolbar,0,3);
+        count.AutoSize = true; count.ForeColor = Muted; count.Margin = new Padding(4,9,8,0); page.Controls.Add(toolbar,0,3);
         notice.AutoSize = true; notice.LinkColor = Warn; notice.ActiveLinkColor = Ink; notice.VisitedLinkColor = Warn;
         notice.Margin = new Padding(0,0,0,12); notice.Visible = false;
-        notice.LinkClicked += delegate { if(pool != null) ShowMissing(pool.Stages); }; page.Controls.Add(notice,0,4);
-        SetupGrid(); var gridPanel=new Panel { Dock=DockStyle.Fill, Margin=Padding.Empty }; list.ScrollBars=ScrollBars.None; gridPanel.Controls.Add(list); gridPanel.Controls.Add(new GridScroll(list)); page.Controls.Add(gridPanel,0,5);
-        var detail = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, BackColor = Surface,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink, RowCount = 5,
-            Padding = new Padding(18,14,18,14), Margin = new Padding(0,12,0,14) };
-        detail.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        for(int i=0;i<5;i++) detail.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        detailTitle.Text = L.T("Выбери карту в таблице"); detailTitle.Font = new Font("Segoe UI Semibold",12); detailTitle.AutoSize = true;
-        detailTitle.Margin = new Padding(0,0,0,3); detail.Controls.Add(detailTitle);
-        detailMeta.AutoSize = true; detailMeta.ForeColor = Muted; detailMeta.Margin = new Padding(0,0,0,10); detail.Controls.Add(detailMeta);
-        stats.AutoSize = true; stats.WrapContents = false; stats.AutoSizeMode = AutoSizeMode.GrowAndShrink; stats.Dock = DockStyle.Fill; stats.Margin = Padding.Empty; detail.Controls.Add(stats);
-        basis.Text = L.T("Параметры и старрейт из osu!Collector · без модов"); basis.ForeColor = Muted; basis.AutoSize = true; basis.Font = new Font("Segoe UI Variable Text",9);
-        basis.Margin = new Padding(0,8,0,4); detail.Controls.Add(basis);
-        detailLink.AutoSize = true; detailLink.LinkColor = Pink; detailLink.ActiveLinkColor = Ink; detailLink.VisitedLinkColor = Pink;
-        detailLink.Margin = Padding.Empty; detail.Controls.Add(detailLink);
+        notice.LinkClicked += delegate { if(pool != null) ShowMissing(pool.Stages); };
+        var filters = DeskUI.Row(mapSearch, slotFamily, count, notice); page.Controls.Add(filters,0,4);
+        mapSearch.TextChanged += (s,e) => RefreshMapRows();
+        slotFamily.SelectedIndexChanged += (s,e) => { if (!changingStage) RefreshMapRows(); };
+        SetupGrid(); list.MinimumSize = new Size(0, 126); list.ScrollBars=ScrollBars.Both; page.Controls.Add(list,0,5);
+        detail = ThemeManager.Mark(new TableLayoutPanel { Dock = DockStyle.Top, Height = 78, ColumnCount = 2, RowCount = 2,
+            Padding = new Padding(12,4,8,4), Margin = new Padding(0,6,0,4) }, Tone.Surface);
+        detail.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); detail.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        detail.RowStyles.Add(new RowStyle(SizeType.Percent,52)); detail.RowStyles.Add(new RowStyle(SizeType.Percent,48));
+        detailTitle.Font = new Font("Segoe UI Semibold",12); detailTitle.Dock = detailMeta.Dock = DockStyle.Fill;
+        detailTitle.TextAlign = detailMeta.TextAlign = ContentAlignment.MiddleLeft; detailTitle.AutoEllipsis = detailMeta.AutoEllipsis = true;
+        ThemeManager.Mark(detailMeta, Tone.Muted); detail.Controls.Add(detailTitle,0,0); detail.Controls.Add(detailMeta,0,1);
+        var more = DeskUI.Button(UiText.Pick("Параметры карты", "Map details"), OpenDetails); more.Anchor = AnchorStyles.Right; detail.Controls.Add(more,1,0);
+        detailLink.AutoSize = true; detailLink.Anchor = AnchorStyles.Right; detail.Controls.Add(detailLink,1,1);
         detailLink.LinkClicked += delegate { if(detailLink.Tag != null) OpenUrl((string)detailLink.Tag); };
-        detail.Resize += delegate { int width = Math.Max(100, detail.ClientSize.Width - detail.Padding.Horizontal); detailTitle.MaximumSize = detailMeta.MaximumSize = basis.MaximumSize = new Size(width,0); };
         page.Controls.Add(detail,0,6);
         options.AutoSize = true; options.AutoSizeMode = AutoSizeMode.GrowAndShrink; options.Dock = DockStyle.Fill; options.Visible = false; options.Margin = new Padding(0,0,0,12);
         create.Text = L.T("Создать коллекцию в osu!"); create.AutoSize = true; create.Checked = true;
@@ -136,22 +154,22 @@ class Window : DarkForm {
         status.Dock = DockStyle.Fill; status.AutoSize = true; status.ForeColor = Muted; status.Margin = Padding.Empty; page.Controls.Add(status,0,9);
         page.Resize += delegate { title.MaximumSize = new Size(Math.Max(100,page.ClientSize.Width-page.Padding.Horizontal),0); };
         open.Click += async delegate { await Run(async delegate {
-            if(ratingCancel != null) ratingCancel.Cancel();
-            pool = null; stages.Items.Clear(); list.Rows.Clear(); count.Text = ""; title.Text = L.T("Загрузка пула…"); options.Visible = false;
-            notice.Visible = false; ClearDetails(); bar.Value = 0;
+            if(!TopLevel && (!Uri.TryCreate(link.Text.Trim(),UriKind.Absolute,out var u)||!u.AbsolutePath.StartsWith("/tournaments/")))
+                throw new IOException(UiText.Pick("Вставь ссылку на турнир osu!Collector.","Paste an osu!Collector tournament URL."));
+            if (pool == null) title.Text = L.T("Загрузка пула…");
             status.Text = L.T("Получаю карты с osu!Collector…");
-            pool = await Pool.Load(link.Text); title.Text = pool.Name; try { RecentPool.Record(pool); } catch(Exception ex) { CrashLog.Write(ex); }
-            foreach(var stage in pool.Stages) stages.Items.Add(stage);
-            stages.SelectedIndex = 0; UpdateNotice(); status.Text = L.T("Выбери стадию. Нажми на карту, чтобы посмотреть параметры.");
+            var loaded = await Pool.Load(link.Text); PresentPool(loaded);
+            try { RecentPool.Record(loaded); } catch(Exception ex) { CrashLog.Write(ex); }
+            status.Text = L.T("Выбери стадию. Нажми на карту, чтобы посмотреть параметры.");
         }); };
         stages.SelectedIndexChanged += delegate { stagePicker.Text=stages.SelectedItem?.ToString()??L.T("Стадия турнира"); ShowStage(); };
-        add.Click += delegate { options.Visible = true; stages.Focus(); status.Text = L.T("Выбери стадию выше и проверь название коллекции."); };
+        add.Click += delegate { options.Visible = true; collection.Focus(); status.Text = L.T("Выбери стадию выше и проверь название коллекции."); };
         create.CheckedChanged += delegate { collection.Enabled = create.Checked; };
         download.Click += async delegate { await Transfer(false); };
         start.Click += async delegate { await Transfer(true); };
         link.KeyDown += delegate(object sender,KeyEventArgs e) { if(e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; open.PerformClick(); } };
         FormClosing += delegate(object sender,FormClosingEventArgs e) { if(busy) { e.Cancel = true; status.Text = L.T("Дождись завершения операции."); } };
-        FormClosed += delegate { if(ratingCancel != null) ratingCancel.Cancel(); };
+        Disposed += delegate { ratingCancel?.Cancel(); };
         languageButton.Size = new Size(100,36); languageButton.FlatStyle = FlatStyle.Flat;
         languageButton.FlatAppearance.BorderSize = 0; languageButton.BackColor = Color.FromArgb(20,24,34);
         languageButton.ForeColor = Pink; languageButton.Margin = new Padding(0,0,8,0); languageButton.Cursor = Cursors.Hand;
@@ -168,12 +186,22 @@ class Window : DarkForm {
             pauseButton.Text=transferControl.Paused?UiText.Pick("Продолжить","Resume"):UiText.Pick("Пауза","Pause");
         };
         cancelButton.Click+=delegate { transferCancel?.Cancel(); transferControl?.Resume(); };
+        AllowDrop=true;
+        DragEnter+=(s,e)=>{if(e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
+        DragDrop+=async(s,e)=>{if(e.Data.GetData(DataFormats.FileDrop) is string[] paths&&paths.Length==1)await OpenFilePool(paths[0]);};
+        link.AllowDrop=true;link.DragEnter+=(s,e)=>{if(e.Data.GetDataPresent(DataFormats.Text))e.Effect=DragDropEffects.Copy;};
+        link.DragDrop+=(s,e)=>link.Text=e.Data.GetData(DataFormats.Text) as string??"";
         ApplyLanguage(); Toggle();
     }
     internal void ApplyLanguage() {
         SuspendLayout();
         languageButton.Text = L.English ? "English" : "Русский";
         recent.Text=UiText.Pick("Недавние","Recent pools"); slot.Text=UiText.Pick("Установить слот","Install slot"); stagePicker.Text=stages.SelectedItem?.ToString()??L.T("Стадия турнира");
+        mapSearch.PlaceholderText = mapSearch.AccessibleName = UiText.Pick("Слот, трек, маппер или сложность", "Slot, track, mapper or difficulty");
+        slotFamily.AccessibleName = UiText.Pick("Группа слотов", "Slot group");
+        if (slotFamily.Items.Count == 0) slotFamily.Items.Add("");
+        slotFamily.Items[0] = UiText.Pick("Все слоты", "All slots");
+        if (slotFamily.SelectedIndex < 0) slotFamily.SelectedIndex = 0;
         languageButton.AccessibleName = L.English ? "Switch to Russian" : "Переключить на английский";
         RefreshChromeLanguage();
         open.Text=L.T("Открыть пул"); download.Text=L.T("Скачать все карты"); add.Text=L.T("Добавить в osu!"); start.Text=L.T("Установить");
@@ -184,7 +212,7 @@ class Window : DarkForm {
         if(pool==null) title.Text=L.T("Твой следующий маппул");
         else UpdateNotice();
         var stage=stages.SelectedItem as Stage;
-        if(stage!=null) count.Text=stage.Maps.Count + L.T(" карт");
+        if(stage!=null) UpdateMapCount(stage);
         foreach(DataGridViewRow row in list.Rows) {
             var map=row.Tag as Chart; if(map==null) continue;
             row.Cells[3].Value=map.StarText; row.Cells[3].ToolTipText=map.RatingDetails;
@@ -202,7 +230,7 @@ class Window : DarkForm {
                 case 0: using(var dialog=new SettingsDialog()) dialog.ShowDialog(this); ThemeManager.Apply(this,AppSettings.Current.Theme=="Light"); break;
                 case 1: using(var dialog=new HistoryDialog()) dialog.ShowDialog(this); break;
                 case 2: SupportTools.OpenLogs(); break;
-                case 3: Clipboard.SetText(SupportTools.Diagnostics()); status.Text=UiText.Pick("Диагностика скопирована","Diagnostics copied"); break;
+                case 3: if(!DeskUI.Confirm(this,SupportTools.Diagnostics()+"\n\n"+UiText.Pick("Скопировать?","Copy?"))) break; Clipboard.SetText(SupportTools.Diagnostics()); status.Text=UiText.Pick("Диагностика скопирована","Diagnostics copied"); break;
                 case 4: var url=await SupportTools.CheckUpdate(); if(url!=null) OpenUrl(url); else DarkForm.ShowMessage(this,UiText.Pick("Установлена актуальная версия.","You are up to date.")); break;
                 case 5: Directory.CreateDirectory(CrashLog.Folder); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(CrashLog.Folder){UseShellExecute=true}); break;
             }
@@ -211,7 +239,7 @@ class Window : DarkForm {
     void SetupGrid() {
         list.Dock = DockStyle.Fill; list.Margin = Padding.Empty; list.BackgroundColor = Surface; list.BorderStyle = BorderStyle.None;
         list.ReadOnly = true; list.AllowUserToAddRows = false; list.AllowUserToDeleteRows = false; list.AllowUserToResizeRows = false;
-        list.RowHeadersVisible = false; list.MultiSelect = false; list.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        list.RowHeadersVisible = false; list.MultiSelect = true; list.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         list.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill; list.EnableHeadersVisualStyles = false;
         list.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal; list.GridColor = Line;
         list.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None; list.ColumnHeadersHeight = 42; list.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
@@ -227,50 +255,69 @@ class Window : DarkForm {
         list.CurrentCellChanged += delegate { ShowDetails(); };
     }
     void ClearDetails() {
-        detailTitle.Text = L.T("Выбери карту в таблице"); detailTitle.ForeColor = Ink; detailMeta.Text = L.T("CS, AR, OD, HP, BPM и длительность появятся здесь.");
-        ClearStats(); detailLink.Text = ""; detailLink.Tag = null; basis.Visible = false;
+        if (detail != null) detail.Visible = false;
     }
-    void ClearStats() { while(stats.Controls.Count > 0) stats.Controls[0].Dispose(); }
-    void Metric(string label, string value) {
-        var card = new Panel { Size = new Size(96,60), BackColor = Bg, Margin = new Padding(0,0,8,0) };
-        var key = LabelOf(label,Muted,8); key.Location = new Point(10,6); card.Controls.Add(key);
-        var val = LabelOf(value,Ink,13); val.Font = new Font("Segoe UI Semibold",13); val.Location = new Point(10,22); card.Controls.Add(val); stats.Controls.Add(card);
+    void OpenDetails() {
+        if (list.CurrentRow?.Tag is not Chart map) return;
+        DarkForm.ShowMessage(this, detailTitle.Text + "\n" + string.Join(" · ", new[]{ map.Creator, map.Mode, map.Status }.Where(x => !string.IsNullOrWhiteSpace(x))) +
+            "\n\n" + detailMeta.Text + "\n\n" + map.RatingDetails + "\n\n" + (map.Checksum ?? "") + "\n" + map.Url);
     }
     void ShowDetails() {
         var map = list.CurrentRow == null ? null : list.CurrentRow.Tag as Chart;
         if(map == null) { ClearDetails(); return; }
-        detailTitle.Text = (String.IsNullOrEmpty(map.Slot) ? "" : map.Slot + "  ·  ") + (map.Available ? map.Song : L.Translate(map.Song));
-        detailTitle.ForeColor = map.Available ? Ink : Warn;
-        detailMeta.Text = map.Available ? map.Difficulty + "  /  " + (String.IsNullOrEmpty(map.Creator) ? L.T("автор неизвестен") : map.Creator) +
-            "  /  " + map.Mode + "  /  " + map.Status : L.T("osu!Collector пока не определил эту карту. Остальные карты будут установлены.");
-        ClearStats(); basis.Visible = map.Available; basis.Text = map.RatingDetails;
-        if(map.Available) {
-            Metric("CS",Chart.Display(map.CS)); Metric("AR",Chart.Display(map.AR)); Metric("OD",Chart.Display(map.OD));
-            Metric("HP",Chart.Display(map.HP)); Metric("BPM",Chart.Display(map.BPM));
-            Metric(L.T("ВРЕМЯ"),map.Length.HasValue ? ((int)map.Length.Value/60) + ":" + ((int)map.Length.Value%60).ToString("00") : "—");
-        }
+        detail.Visible = true;
+        detailTitle.Text = string.Join(" · ", new[] { map.Slot, map.Available ? map.Song : L.Translate(map.Song), map.Difficulty }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        var duration = map.Length.HasValue ? ((int)map.Length / 60) + ":" + ((int)map.Length % 60).ToString("00") : "—";
+        detailMeta.Text = map.Available ? $"CS {Chart.Display(map.CS)}    AR {Chart.Display(map.AR)}    OD {Chart.Display(map.OD)}    HP {Chart.Display(map.HP)}    BPM {Chart.Display(map.BPM)}    ·    {duration}" : L.T("osu!Collector пока не определил эту карту. Остальные карты будут установлены.");
         detailLink.Tag = map.Id > 0 ? map.Url : null;
-        detailLink.Text = map.Id > 0 ? map.Url : L.T("Ссылка недоступна: источник не передал ID карты.");
-        ThemeManager.Apply(this,AppSettings.Current.Theme=="Light");
+        detailLink.Text = map.Id > 0 ? UiText.Pick("Открыть на osu!", "Open on osu!") : "";
+        ThemeManager.Mark(detailTitle,map.Available?Tone.Canvas:Tone.Warning);ThemeManager.Apply(detailTitle.Parent);
+    }
+    static string Family(Chart map) => (map.Slot ?? "").Trim().TrimEnd("0123456789".ToCharArray()).ToUpperInvariant();
+    void UpdateMapCount(Stage stage) {
+        count.Text = visibleRows.Count == stage.Maps.Count ? stage.Maps.Count + L.T(" карт") :
+            UiText.Pick("Видно ", "Showing ") + visibleRows.Count + " / " + stage.Maps.Count;
+    }
+    void RefreshMapRows() {
+        if (changingStage || list.Columns.Count == 0) return;
+        var stage = stages.SelectedItem as Stage;
+        var selectedMap = list.CurrentRow?.Tag as Chart;
+        var selection = list.SelectedRows.Cast<DataGridViewRow>().Select(r => r.Tag as Chart).ToHashSet();
+        visibleRows.Clear(); list.Rows.Clear();
+        if (stage == null) { count.Text = ""; ClearDetails(); return; }
+        var terms = mapSearch.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string group = slotFamily.SelectedIndex > 0 ? (string)slotFamily.SelectedItem : null;
+        foreach(var map in stage.Maps) {
+            if (group != null && Family(map) != group) continue;
+            string text = string.Join(" ", map.Slot, map.Song, map.Creator, map.Difficulty, map.Id);
+            if (terms.Any(term => !text.Contains(term, StringComparison.OrdinalIgnoreCase))) continue;
+            int index = list.Rows.Add(map.Slot,map.Available ? map.Song : L.Translate(map.Song),map.Available ? map.Difficulty : L.T("Карта не найдена"),map.StarText);
+            var row = list.Rows[index]; row.Tag = map; visibleRows[map] = row;
+            row.Cells[3].ToolTipText = map.RatingDetails;
+            if(!map.Available) row.Cells[1].ToolTipText = map.Url;
+        }
+        list.CurrentCell = selectedMap != null && visibleRows.TryGetValue(selectedMap, out var current) ? current.Cells[0] : null;
+        list.ClearSelection();
+        foreach (var selected in selection) if (selected != null && visibleRows.TryGetValue(selected, out var row)) row.Selected = true;
+        ShowDetails(); ThemeManager.Apply(list); UpdateMapCount(stage);
     }
     async void ShowStage() {
-        var stage = stages.SelectedItem as Stage; if(stage == null) return;
-        list.Rows.Clear();
-        foreach(var map in stage.Maps) {
-            int index = list.Rows.Add(map.Slot,map.Available ? map.Song : L.Translate(map.Song),map.Available ? map.Difficulty : L.T("Карта не найдена"),map.StarText);
-            list.Rows[index].Tag = map;
-            list.Rows[index].Cells[0].Style.ForeColor = map.ModCode=="HR" ? Color.FromArgb(247,153,167) : map.ModCode=="HD" ? Color.FromArgb(230,202,125) : map.ModCode=="DT" || map.ModCode=="NC" ? Pink : Color.FromArgb(120,211,205);
-            if(!map.Available) { list.Rows[index].DefaultCellStyle.ForeColor = Warn; list.Rows[index].Cells[1].ToolTipText = map.Url; }
-        }
-        list.ClearSelection(); list.CurrentCell = null; ClearDetails();
-        count.Text = stage.Maps.Count + L.T(" карт");
-        collection.Text = pool.Name + (pool.Tournament ? " — " + stage.Name : "");
-        if(ratingCancel != null) ratingCancel.Cancel();
+        if (changingStage) return;
+        ratingCancel?.Cancel();
+        var stage = stages.SelectedItem as Stage;
+        string group = slotFamily.SelectedItem as string;
+        changingStage = true;
+        slotFamily.Items.Clear(); slotFamily.Items.Add(UiText.Pick("Все слоты", "All slots"));
+        if (stage != null) slotFamily.Items.AddRange(stage.Maps.Select(Family).Where(x => x.Length > 0).Distinct().ToArray());
+        slotFamily.SelectedIndex = Math.Max(0, slotFamily.Items.IndexOf(group ?? ""));
+        changingStage = false; RefreshMapRows();
+        if(stage == null) return;
+        collection.Text = pool.Tournament ? AppSettings.Current.NamePattern.Replace("{pool}",pool.Name).Replace("{stage}",stage.Name) : pool.Name;
         var request = new CancellationTokenSource(); ratingCancel = request;
         try {
             await Ratings.Update(stage,request.Token,delegate(Chart map) {
                 if(IsDisposed || request.IsCancellationRequested || stages.SelectedItem != stage) return;
-                foreach(DataGridViewRow row in list.Rows) if(row.Tag == map) {
+                if(visibleRows.TryGetValue(map, out var row)) {
                     row.Cells[3].Value = map.StarText;
                     row.Cells[3].ToolTipText = map.RatingDetails;
                 }
@@ -298,6 +345,7 @@ class Window : DarkForm {
         }
     }
     void OpenUrl(string url) {
+        if(!Privacy.AllowedLink(url))return;
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
         catch(Exception e) { status.Text = L.T("Не удалось открыть браузер: ") + e.Message; }
     }
@@ -315,14 +363,14 @@ class Window : DarkForm {
             NoticeSound.Play(true); DarkForm.ShowMessage(this,e.Message);
         } finally { busy = false; Toggle(); }
     }
-    async Task Transfer(bool install,string selectedSlot=null,string selectedCollectionName=null) {
+    async Task Transfer(bool install,string selectedSlot=null,string selectedCollectionName=null,List<Chart> selection=null) {
         await Run(async delegate {
             var stage=selectedSlot == null ? stages.SelectedItem as Stage : pool?.SelectSlot(selectedSlot); if(stage==null) return;
             var settings=AppSettings.Current;
-            string name=collection.Text.Trim(); bool merge=install&&(create.Checked||selectedSlot!=null);
-            if(selectedSlot!=null) name=(selectedCollectionName ?? "").Trim();
+            string name=collection.Text.Trim(); bool merge=install&&(create.Checked||selectedCollectionName!=null);
+            if(selectedCollectionName!=null) name=(selectedCollectionName ?? "").Trim();
             if(merge&&name.Length==0) throw new IOException(L.T("Введи название коллекции."));
-            var maps=install?stage.Maps:pool.Stages.SelectMany(x=>x.Maps).ToList();
+            var maps=selection??(install?stage.Maps:pool.Stages.SelectMany(x=>x.Maps).ToList());
             string root="",destination="";
             if(install) {
                 Stable.Closed();
@@ -360,32 +408,55 @@ class Window : DarkForm {
                     bar.Maximum=Math.Max(1,p.Total); bar.Value=p.Done;
                     status.Text=p.Done+"/"+p.Total+" · "+(p.Bytes/1048576.0).ToString("0.0")+" MiB · "+p.Message;
                 });
-                var receipt=await new InstallEngine(settings).Run(pool,stage,maps,root,destination,merge?name:"",inventory,transferControl,token,progress);
+                var plan=new BatchPlan{Name=pool.Name,Stage=stage.Name,Source=pool.Source,Root=root,Destination=destination,Collection=merge?name:"",Maps=maps};
+                var receipt=await Jobs.Run(plan,inventory,transferControl,token,progress);
                 status.Text=UiText.Pick("Готово: ","Completed: ")+receipt.Completed+UiText.Pick(" · уже установлено: "," · already installed: ")+receipt.Skipped+
                     UiText.Pick(" · ошибок: "," · errors: ")+receipt.Failed+" · "+UiText.State(receipt.State);
                 NoticeSound.Play(receipt.Failed>0||receipt.State!="Completed");
-                DarkForm.ShowMessage(this,status.Text+"\n"+string.Join("\n\n",receipt.Errors.Take(20))+"\n"+UiText.Pick("Журнал: ","Log: ")+receipt.Log+"\n"+
+                DarkForm.ShowMessage(this,status.Text+"\n"+string.Join("\n\n",receipt.Errors.Take(20))+"\n"+plan.Message+"\n"+UiText.Pick("Журнал: ","Log: ")+receipt.Log+"\n"+
                     UiText.Pick("История и удаление пула доступны в меню ☰. После установки открой выбор песни; при необходимости нажми F5.","History and pool removal are in the ☰ menu. After installation open song selection; press F5 if needed."));
-                try { AppPaths.CleanCache((long)settings.CacheLimitGB*1024*1024*1024); } catch(Exception ex) { status.Text+=" · "+ex.Message; }
+
             } finally {
                 pauseButton.Visible=cancelButton.Visible=false; transferControl?.Resume(); transferCancel.Dispose(); transferCancel=null; transferControl=null;
             }
         });
+    }
+    internal async Task OpenFilePool(string file){
+        await Run(async()=>{
+            var loaded=await Task.Run(()=>PoolFiles.Read(file));
+            PresentPool(loaded); link.Clear(); status.Text=Path.GetFileName(file);
+        });
+    }
+    internal void PresentPool(Pool loaded) {
+        ratingCancel?.Cancel(); changingStage = true;
+        stages.Items.Clear(); mapSearch.Clear(); slotFamily.Items.Clear();
+        pool = loaded; title.Text = loaded.Name; options.Visible = false; bar.Value = 0;
+        foreach (var stage in loaded.Stages) stages.Items.Add(stage);
+        changingStage = false; stages.SelectedIndex = 0; UpdateNotice(); Toggle();
+        status.Text = L.T("Выбери стадию. Нажми на карту, чтобы посмотреть параметры.");
+    }
+    internal Pool OpenPool=>pool;
+    internal void OpenSource(string url) { if (!busy) { link.Text = url; open.PerformClick(); } }
+    internal void FocusSearch() { mapSearch.Focus(); mapSearch.SelectAll(); }
+    internal bool Working=>busy;
+    internal void Embed() {
+        TopLevel=false; FormBorderStyle=FormBorderStyle.None; MinimumSize=Size.Empty; Padding=Padding.Empty;
+        brand.Visible = false;
+        foreach(Control c in Controls) if(c!=Body) c.Visible=false;
     }
     [STAThread] static void Main() {
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException+=(s,e)=>{ CrashLog.Write(e.Exception); DarkForm.ShowMessage(null,e.Exception.Message); };
         AppDomain.CurrentDomain.UnhandledException+=(s,e)=>CrashLog.Write(e.ExceptionObject as Exception??new Exception(e.ExceptionObject?.ToString()));
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        AppSettings.Load();
+
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        L.Load();
+
         bool first;
         using(var mutex = new Mutex(true,@"Local\PoolDeskOsuStable",out first)) {
             if(!first) { DarkForm.ShowMessage(null,L.T("Pool Desk уже открыт.")); return; }
-            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-            Application.Run(new Window());
+            Application.Run(new Startup());
         }
     }
 }

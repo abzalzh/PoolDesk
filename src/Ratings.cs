@@ -12,7 +12,7 @@ static class Ratings {
     static readonly HttpClient client = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
     static readonly SemaphoreSlim limit = new SemaphoreSlim(2);
     internal static string CacheDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PoolDesk","DifficultyMaps");
-    static Ratings() { client.DefaultRequestHeaders.UserAgent.ParseAdd("PoolDesk/1.1"); }
+    static Ratings() { client.DefaultRequestHeaders.UserAgent.ParseAdd("PoolDesk/"+BuildInfo.Version); }
     internal static string ModsForSlot(string slot) {
         string code = Regex.Replace((slot ?? "").ToUpperInvariant().Trim(),@"\d+$","").Replace("+","").Replace(" ","");
         if(code == "" || code == "NM" || code == "FM" || code == "TB") return "NM";
@@ -39,7 +39,7 @@ static class Ratings {
         bool cacheable = Regex.IsMatch(map.Checksum ?? "",@"^[a-fA-F0-9]{32}$");
         string path = Path.Combine(CacheDirectory,map.Id + "-" + (cacheable ? map.Checksum.ToLowerInvariant() : "unknown") + ".osu");
         if(cacheable && File.Exists(path)) {
-            byte[] cached = File.ReadAllBytes(path);
+            byte[] cached = InputPolicy.ReadFile(path,InputPolicy.DifficultyBytes);
             try { Validate(cached,map); return cached; } catch(IOException) { File.Delete(path); }
         }
         using(var response = await client.GetAsync("https://osu.ppy.sh/osu/" + map.Id,HttpCompletionOption.ResponseHeadersRead,token)) {

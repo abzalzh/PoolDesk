@@ -1,120 +1,74 @@
 # PoolDesk
+
 [![GitGem](https://gitgem.org/api/badge/github/abzalzh/PoolDesk.svg)](https://gitgem.org/github/abzalzh/PoolDesk)
 
-**Простая установка маппулов и коллекций для osu!stable.**  
-**An easy way to install mappools and collections in osu!stable.**
+Локальная программа для коллекций osu!stable, турнирных маппулов и тренировок. Работает на Windows x64. Portable содержит среду .NET 10 Windows Desktop. Для нативного калькулятора звёзд может понадобиться Microsoft Visual C++ Runtime x64.
 
-[Русский](#русский) · [English](#english)
+**[Скачать PoolDesk для Windows / Download for Windows](https://github.com/abzalzh/PoolDesk/releases/latest)**
 
-<p align="center">
-  <img src="docs/screenshots/preview.gif" alt="PoolDesk: установка маппула / installing a mappool" width="720">
-</p>
+![Главная PoolDesk 2.3 с открытыми недавно пулами и тренировочным проектом](docs/screenshots/workspace-2.3.png)
 
----
+## Первый запуск
 
-## Русский
+Распакуй portable ZIP и запусти **PoolDesk.exe** либо воспользуйся установщиком. Через **☰ → Настройки → osu!stable** можно выбрать папку с `osu!.exe`. Кнопка **Тема** находится в верхней панели. Доступны системная, светлая, тёмная и фиолетовая темы. В настройках можно отключить треугольники и движение, выбрать язык следующего запуска, зеркала, видео и лимиты кеша.
 
-PoolDesk — небольшая программа для Windows, которая скачивает карты и устанавливает коллекции в osu!stable по ссылке из osu!Collector. Вставь ссылку, выбери стадию турнира и установи нужный пул без ручного поиска каждой карты.
+## Коллекции и турнирные пулы
 
-### Возможности
+На главной открываются три последних источника osu!Collector, последний изменённый тренировочный проект и последнее задание загрузки. F10 открывает меню, Esc закрывает его. Ctrl+F переводит фокус в поиск на страницах коллекций и турниров.
 
-- Загрузка турниров и коллекций по HTTPS-ссылкам osu!Collector.
-- Выбор стадии турнира и скачивание наборов карт.
-- Установка выбранной стадии в osu!stable с необязательным созданием коллекции.
-- Старрейт с модами слота по умолчанию: например, HR1 → HR, DT1 → DT.
-- Сравнение старрейта без модов и с модами по нажатию на карту.
-- Просмотр CS, AR, OD, HP, BPM, игрового времени и ссылки на карту.
-- Предупреждения об отсутствующих картах со стадией, слотом и ссылкой, если известен ID.
-- Русский и английский интерфейс с сохранением выбранного языка.
-- Тёмное оформление окна и спокойный интерфейс без декоративных анимаций.
+- **Скачать коллекцию** открывает ссылку osu!Collector. В поле уже есть пример Aim Control/Tech/Alt/Read. Нажми **Открыть**, отфильтруй таблицу по тексту, SR, статусу и наличию. Сортировка доступна по звёздам, BPM и длительности. Отметь сложность щелчком в первой колонке или пробелом. **Выбрать видимые** применяет текущий фильтр. Выбор сохраняется при смене фильтра.
+- Внизу можно выбрать существующую коллекцию или ввести новое название. Перед записью программа показывает число выбранных сложностей и наборов, состояние локальных копий и назначение. Установка загружает архив набора, извлекает нужные сложности и записывает их точные MD5. **Только .osz** сохраняет архивы в выбранной папке.
+- **Турнирные пулы** позволяют искать по треку, мапперу, сложности и слоту и ограничить таблицу одной группой, например HD. Ctrl и Shift выделяют несколько строк. Через **Действия со стадией…** можно установить выделение или скачать выбранные архивы либо всю стадию. **Установить слот** собирает выбранный слот из всех стадий. Название коллекции можно изменить перед установкой.
+- Выбери строку турнира, чтобы увидеть CS, AR, OD, HP, BPM и длительность. **Параметры карты** открывают подробности расчёта звёзд. Числа без модов и расчёт для слота подписаны отдельно.
+- **Файл…** открывает локальный JSON или CSV и экспортирует доступные сложности в JSON. Можно перетащить файл на страницу. CSV в UTF-8 принимает обязательные заголовки `beatmapId,beatmapsetId,title,difficulty` и дополнительные `stage,slot,stars,bpm,length,creator,status,checksum`. Десятичный разделитель — точка. JSON собственного формата хранит версию схемы. Страница турниров также читает сохранённый ответ osu!Collector с полем `rounds`.
 
-### Скриншоты
+![Турнирный экран с выбранной картой и панелью параметров. Демонстрационные данные](docs/screenshots/tournament-2.3.png)
 
-<p align="center">
-  <img src="docs/screenshots/ru.png" alt="Главное окно PoolDesk" width="720">
-</p>
+## Менеджер коллекций
 
-<p align="center">
-  <img src="docs/screenshots/light.png" alt="Светлая тема" width="49%">
-  <img src="docs/screenshots/settings.png" alt="Настройки" width="49%">
-</p>
+Флажок **Только без файла** оставляет записи, для которых в индексе Songs не нашлось соответствующего MD5. Двойной щелчок или Enter показывает путь, ID, MD5 и все коллекции, куда входит сложность.
 
-### Установка и запуск
+Обновление перечитывает `collection.db` и индексирует Songs. Слева находятся коллекции, справа — сложности, локальные имена файлов, ID и MD5. Команда **Ещё…** позволяет добавить локальную сложность, убрать записи, копировать или перемещать их, объединять, дублировать и удалять коллекции. Поиск доступен в обеих панелях. Изменение состава коллекции сохраняет файлы карт на диске.
 
-1. Открой раздел **Releases** этого репозитория.
-2. Скачай архив `PoolDesk-Windows-*.zip` последнего релиза из раздела **Assets**.
-3. Распакуй архив полностью.
-4. Запусти **PoolDesk.exe**. Рядом должны оставаться `PoolDesk.exe.config` и `rosu_pp_ffi.dll`.
-5. Для смены языка нажми **RU / EN** в верхней панели окна. Выбор запоминается автоматически.
+Экспорт отдельной коллекции и резервная копия всех коллекций создают новый файл в двоичном формате stable. Импорт объединяет записи, восстановление заменяет содержимое базы после подтверждения. Перед записью закрой osu!stable. PoolDesk сверяет предварительно прочитанную версию и создаёт резервную копию рядом с существующей базой.
 
-**Требования:** Windows 10/11 x64, .NET Framework 4.8 и Microsoft Visual C++ v14 Runtime x64. Python и Node.js не нужны.
+## Загрузки и восстановление
 
-Если калькулятор сообщает об ошибке загрузки DLL, проверь, что `rosu_pp_ffi.dll` лежит рядом с EXE и что установлен [официальный пакет Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
+Выбери строку задания перед паузой или отменой. Ожидающее задание можно отменить отдельно от активного. Повтор создаёт новую запись с собственным отчётом. После перезапуска незавершённые задания доступны для ручного повтора.
 
-### Как установить пул
+Страница **Загрузки** показывает активную операцию и сохранённую историю. Доступны пауза, продолжение, отмена, повтор партии или неудачного набора. После перезапуска незавершённую задачу можно выбрать и повторить. Повторная установка перечитывает Songs. Отмена после извлечения может оставить готовые папки. **Подробности** показывает число таких папок, ошибки и состояние записи коллекции.
 
-1. Вставь ссылку на турнир или коллекцию osu!Collector и нажми **Открыть пул**.
-2. Выбери стадию. Расчёт звёзд начнётся в фоне.
-3. Нажми **Добавить в osu!**.
-4. При необходимости оставь галочку **Создать коллекцию в osu!** и задай название.
-5. Закрой osu!stable, нажми **Установить** и в настройках выбери папку с `osu!.exe` (по дефолту выбрано на \AppData\Local\osu!)
-6. После завершения открой выбор песни в игре. Если карты не появились, нажми **F5**.
+**История и откат** удаляет записи этой установки. Удаление принадлежащих программе неизменённых папок включается отдельно. Изменённую после установки коллекцию нужно проверить вручную. При аварийном завершении в каталоге `.pooldesk-staging` могут остаться временные файлы. Они исключены из индекса. Сохраняй резервные копии, если коллекции также редактируются другими программами.
 
-**Скачать все карты** скачивает наборы всех стадий в выбранную папку. **Добавить в osu!** устанавливает только выбранную стадию. Скачиваются целые наборы `.osz`, но в коллекцию записываются хеши только нужных сложностей.
+## Solo и Team
 
-Существующие коллекции сохраняются. Коллекция с тем же именем дополняется без повторных хешей. Перед заменой существующего `collection.db` создаётся резервная `.bak`-копия рядом с ним.
+В плане тренировок сначала показаны карты с высоким назначенным приоритетом. При равном приоритете выше попадают карты с меньшим числом попыток. Фильтр **Только без попыток** учитывает выбранного игрока в Solo или всю команду в Team. Если файл проекта изменился после открытия, можно экспортировать свои правки или перечитать сохранённую версию. Предыдущая сохранённая версия хранится рядом с проектом в файле `.json.bak`.
 
-### Как считаются звёзды
+Создай проект и импортируй открытый маппул, ссылку, CSV или JSON. Для каждой попытки доступны игрок, карта, профиль подсчёта, моды, дата, score, accuracy, combo, промахи и заметка. Кнопка **План карты** задаёт приоритет, pick/ban и комментарий. В разделе команды можно выбрать состав на карту, формат, роль, готовность и доступность. **План тренировок** сводит слоты и приоритеты в одну таблицу.
 
-Используются **rosu-pp 4.0.1** и **rosu-pp-ffi 0.1.3** в режиме **stable**. Оба значения — NM и с модами — рассчитываются локально по одному файлу `.osu`, а не через приблизительный множитель.
+Медиана, лучший результат, MAD, медианные промахи и точность вычисляются отдельно для сопоставимых групп игрока, карты, правил, модов и профиля подсчёта. ΔAcc сравнивает медианы последних трёх попыток с предыдущими тремя в процентных пунктах. При меньшей выборке отображается прочерк. История версий сохраняет добавленные и выведенные из пула слоты. Старые попытки остаются в проекте. JSON-пакет можно передать другому игроку и импортировать как отдельную копию.
 
-Поддерживаются NM, HD, HR, DT, NC, HT, EZ, FL, NF, SD, PF, SO и совместимые сочетания. У FM и TB нет заранее известного набора модов: для них показан **NM*** с пояснением. Для обычных коллекций без слотов также используется NM. Неизвестные или противоречивые моды не угадываются.
+P90 промахов показывает верхнюю часть распределения методом ближайшего ранга. Метка стабильности описывает разброс точности игрока в одной группе. По умолчанию до трёх попыток данных мало, от трёх до семи вывод предварительный. С восьми попыток метка «Стабильно» означает медианное абсолютное отклонение точности не выше 0,75 процентного пункта. Во всех остальных случаях этой группы отображается «Высокий разброс». Пороги сохраняются отдельно для проекта через **Файл проекта → Пороги статистики**.
 
-Звёзды могут отличаться от osu!Collector или другой версии игры, если там используется иной алгоритм. CS, AR, OD, HP, BPM и длительность остаются исходными параметрами **без модов**. Прочерк означает, что значение неизвестно, а не равно нулю.
+Опциональная кнопка **osu! API…** использует публичный OAuth-доступ собственной зарегистрированной программы пользователя. Client ID и Client Secret вводятся для сеанса, токен хранится в памяти. При ручном запуске PoolDesk запрашивает до 100 недавних успешных публичных результатов osu!standard выбранного игрока и предлагает добавить новые результаты для открытой карты. Стабильный legacy score отделён от стандартизированного lazer score. Ошибка сети сохраняет ручную историю. [Документация osu! API](https://osu.ppy.sh/docs/)
 
-### Данные и ограничения
+## Данные, сборка и тесты
 
-- Поддерживается **osu!stable**. Установка коллекций в osu!lazer не реализована.
-- Для получения пула, файлов карт и первого расчёта нужен интернет. Доступность внешних сервисов не контролируется проектом.
-- Метаданные поступают из osu!Collector, файлы сложностей для расчёта — с `osu.ppy.sh`, архивы наборов — через зеркала Nerinyan/Catboy.
-- Проверяются ID сложности и MD5, если он есть в ответе osu!Collector. При несовпадении версии, ошибке загрузки или расчёта NM не выдаётся за модовый старрейт. Пояснение доступно в панели карты; для повтора переключи стадию.
-- Ошибка отдельного набора или неизвестная карта не останавливает остальные загрузки. В коллекцию добавляются только успешно установленные сложности. Итог явно показывает ошибки и пропуски.
-- Названия песен, сложностей и стадий сохраняются в исходном виде. Системное окно выбора папки и сообщения Windows могут использовать язык операционной системы.
-
-### Файлы приложения
-
-- Кеш и настройки находятся в `%LOCALAPPDATA%\PoolDesk`: данные для расчёта — в `DifficultyMaps`, загруженные для установки архивы — в `Maps`, выбранный язык — в `language.txt`.
-- Журнал каждой операции сохраняется в `%LOCALAPPDATA%\PoolDesk\Logs`: источник, результат каждого набора, пропущенные ссылки и ошибки. Журналы могут содержать локальные пути — проверь их перед публичной отправкой.
-- Успех и ошибки сопровождаются разными мягкими синтезированными сигналами.
-
-### Сборка и проверка
-
-Из корня исходников на Windows:
+Настройки, тренировочные проекты, история и кеш находятся в `%LOCALAPPDATA%\PoolDesk`. Логи и диагностическую сводку можно открыть из настроек. Перед копированием сводки программа показывает её текст. Результаты локальных проверок и границы покрытия приведены в `TEST-REPORT.md`.
 
 ```powershell
-powershell -File .\build.ps1
-powershell -File .\test.ps1
+.\test.ps1
+.\build.ps1
+.\build.ps1 -Installer -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
-Сборка создаёт `PoolDesk.exe`. Тестам нужен интернет при первом запуске; тестовые данные и рендеры сохраняются в `.test-cache`. Они не устанавливают карты в пользовательскую osu! и не меняют её `collection.db`.
+Сборка требует .NET 10 SDK. Версия задаётся в `Directory.Build.props`. Для отдельного сетевого теста укажи новый пустой каталог, например `dotnet run --project tests/PoolDesk.Tests.csproj -c Release -- C:\Temp\PoolDesk-live-01 --live`. Он скачивает один набор в указанную тестовую папку.
 
-### Структура проекта
+## English
 
-| Файл | Назначение |
-| --- | --- |
-| `Window.cs` | Интерфейс |
-| `DarkForm.cs` | Тёмная рамка окна |
-| `Theme.cs` | Оформление |
-| `Language.cs` | Переводы |
-| `Pool.cs` | Работа с API и установка |
-| `Ratings.cs`, `Native.cs` | Расчёт сложности (интеграция с rosu-pp) |
-| `NoticeSound.cs` | Звуковые сигналы |
-| `Tests21.cs`, `test.ps1` | Проверки |
-| `build.ps1` | Сборка |
+Home reopens recent sources, the most recently edited practice project and the latest download job. Search a tournament with **Ctrl+F**, narrow it to a slot group, then choose **Stage actions** to work with your selection. In Collection manager, **Missing files only** finds entries absent from the local index. In Practice planner, **Unplayed only** uses the selected player in Solo and the entire roster in Team. Retried jobs have their own receipts.
 
-### Обратная связь
-
-Если нашёл ошибку, создай **Issue** и укажи версию PoolDesk, версию Windows, ссылку на пул, шаги воспроизведения и текст ошибки.
+Extract the portable ZIP and launch **PoolDesk.exe**, or run Setup on Windows x64. Choose English under **Settings → Appearance** and restart. Use **Download collection** to filter and check individual difficulties, **Tournament pools** for stages and cross-stage slots, **Collection manager** to edit stable collections and **Training sheets** for local solo/team projects. **Downloads** provides progress, pause, retry, receipts and rollback. Save your stable database before using multiple editors. Application packages include runtime and component notices. Build and test commands are listed above.
 
 ### Неофициальный проект
 
@@ -136,109 +90,6 @@ powershell -File .\test.ps1
 
 ---
 
-## English
-
-PoolDesk is a small Windows application that downloads beatmaps and installs collections in osu!stable from an osu!Collector link. Paste a link, select a tournament stage, and install the mappool without searching for every map by hand.
-
-### Features
-
-- Load tournaments and collections from osu!Collector HTTPS links.
-- Select tournament stages and download beatmapsets.
-- Install a selected stage in osu!stable and optionally create a collection.
-- Show star ratings with slot mods by default, such as HR1 → HR and DT1 → DT.
-- Compare unmodded and modded star ratings by clicking a map.
-- Inspect CS, AR, OD, HP, BPM, drain time, and the map link.
-- Show unresolved-map warnings with the stage, slot, and link when the ID is known.
-- Switch between Russian and English, with the language preference saved.
-- Dark window styling and a quiet UI without decorative animations.
-
-### Screenshots
-
-<p align="center">
-  <img src="docs/screenshots/en.png" alt="PoolDesk main window" width="720">
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/light.png" alt="Light theme" width="49%">
-  <img src="docs/screenshots/settings.png" alt="Settings" width="49%">
-</p>
-
-### Installation and launch
-
-1. Open this repository's **Releases** page.
-2. Download the latest `PoolDesk-Windows-*.zip` archive under **Assets**.
-3. Extract the entire archive.
-4. Run **PoolDesk.exe**, keeping `PoolDesk.exe.config` and `rosu_pp_ffi.dll` beside it.
-5. Click **RU / EN** in the title bar to switch languages. Your choice is saved automatically.
-
-**Requirements:** Windows 10/11 x64, .NET Framework 4.8, and Microsoft Visual C++ v14 Runtime x64. Python and Node.js are not required.
-
-If the calculator reports a DLL loading error, check that `rosu_pp_ffi.dll` is beside the executable and that the [official Microsoft runtime](https://aka.ms/vc14/vc_redist.x64.exe) is installed.
-
-### Installing a mappool
-
-1. Paste an osu!Collector tournament or collection link and click **Open pool**.
-2. Select a stage. Star ratings will be calculated in the background.
-3. Click **Add to osu!**.
-4. Optionally keep **Create a collection in osu!** checked and enter a name.
-5. Close osu!stable, click **Install**, and on settings tab, select the folder containing `osu!.exe` (by default, \AppData\Local\osu! is selected)
-6. Open song selection in the game after installation. Press **F5** if the maps have not appeared.
-
-**Download all maps** downloads beatmapsets from every stage to a selected folder. **Add to osu!** installs only the selected stage. Whole `.osz` beatmapsets are downloaded, but only the required difficulties' hashes are added to the collection.
-
-Existing collections are preserved. A collection with the same name is extended without duplicate hashes. Before replacing an existing `collection.db`, a `.bak` backup is created beside it.
-
-### Star ratings
-
-PoolDesk uses **rosu-pp 4.0.1** through **rosu-pp-ffi 0.1.3**, configured for **stable**. Both NM and modded values are calculated locally from the same `.osu` file, rather than estimated with a multiplier.
-
-Supported mods include NM, HD, HR, DT, NC, HT, EZ, FL, NF, SD, PF, SO, and compatible combinations. FM and TB do not specify a fixed mod combination, so they display **NM*** with an explanation. Collections without slots also use NM. Unknown or conflicting mods are not guessed.
-
-Ratings may differ from osu!Collector or another game version if a different calculation algorithm is used. CS, AR, OD, HP, BPM, and drain time remain **unmodded**. A dash means the value is unknown, not zero.
-
-### Data and limitations
-
-- **osu!stable** is supported. Installing collections in osu!lazer is not implemented.
-- Loading pools, downloading maps, and the first calculation require internet access. The project does not control external service availability.
-- Metadata comes from osu!Collector, difficulty files come from `osu.ppy.sh`, and beatmapset archives are downloaded through the Nerinyan/Catboy mirrors.
-- Difficulty IDs and available osu!Collector MD5 checksums are validated. Version mismatches, download failures, and calculation errors never cause NM to be presented as a modded rating. Click the map for details; switch stages to retry.
-- An unresolved map or a failed beatmapset does not stop the remaining downloads. Only successfully installed difficulties are added to the collection. The result explicitly reports errors and skipped entries.
-- Song, difficulty, and stage names retain their original text. The system folder picker and Windows-generated messages may use the operating system's language.
-
-### Application files
-
-- Cache and settings are stored in `%LOCALAPPDATA%\PoolDesk`: difficulty files in `DifficultyMaps`, installation archives in `Maps`, and the language preference in `language.txt`.
-- Each operation writes a log to `%LOCALAPPDATA%\PoolDesk\Logs`, including its source, per-set results, skipped links, and errors. Logs may contain local paths — review them before sharing publicly.
-- Success and errors are accompanied by distinct, soft synthesized tones.
-
-### Build and test
-
-From the source directory on Windows:
-
-```powershell
-powershell -File .\build.ps1
-powershell -File .\test.ps1
-```
-
-The build creates `PoolDesk.exe`. Tests require internet access on the first run and save their data and renders in `.test-cache`. They do not install maps into the user's osu! installation or change its `collection.db`.
-
-### Project structure
-
-| File | Purpose |
-| --- | --- |
-| `Window.cs` | User interface |
-| `DarkForm.cs` | Dark window frame |
-| `Theme.cs` | Styling |
-| `Language.cs` | Translations |
-| `Pool.cs` | API access and installation logic |
-| `Ratings.cs`, `Native.cs` | Difficulty calculation (rosu-pp integration) |
-| `NoticeSound.cs` | Sound notifications |
-| `Tests21.cs`, `test.ps1` | Tests |
-| `build.ps1` | Build script |
-
-### Feedback
-
-To report a bug, open an **Issue** with the PoolDesk version, Windows version, pool link, reproduction steps, and error message.
 
 ### Unofficial project
 
@@ -268,10 +119,3 @@ The application license does not cover music, beatmaps, images, trademarks, or e
 
 Bundled `rosu_pp_ffi.dll` SHA-256:  
 `cd7e7bba27673f599554575ce06480e9f1c3822c61849f126fde449e9866cab4`
-
-
-### 1.1.2: установка слота / slot installation
-
-Выбор слота (например, NM2) собирает его карты из **всех стадий** открытого пула. Перед установкой можно изменить название общей коллекции. Пустое название не принимается; отмена закрывает окно без установки.
-
-Selecting a slot (for example NM2) gathers its maps from **every stage** of the loaded pool. Edit the shared collection name before installing. Empty names are disabled; Cancel exits without installing.

@@ -54,138 +54,118 @@ class Pool {
         Maps = Stages.SelectMany(s => s.Maps)
             .Where(m => string.Equals(m.Slot?.Trim(), slot?.Trim(), StringComparison.OrdinalIgnoreCase)).ToList()
     };
-    static HttpClient http = new HttpClient { Timeout = TimeSpan.FromMinutes(4) };
-    static Pool() { http.DefaultRequestHeaders.UserAgent.ParseAdd("PoolDesk/1.1"); }
-    static async Task<Dictionary<string,object>> Read(string url) {
-        string json = await http.GetStringAsync(url);
-        using(var document=JsonDocument.Parse(json)) return (Dictionary<string,object>)JsonValue(document.RootElement);
+    static readonly HttpClient http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+    public string Description = "", Author = "";
+    internal const string ExampleCollection = "https://osucollector.com/collections/2213/Aim-Control%2FTech%2FAlt%2FRead";
+
+    static string Field(JsonElement obj, string key) =>
+        obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : "";
+    static int Number(JsonElement obj, string key) =>
+        obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : 0;
+    static double? Decimal(JsonElement obj, string key) =>
+        obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var n) && double.IsFinite(n) ? n : null;
+    static JsonElement.ArrayEnumerator Items(JsonElement obj, string key, int limit) {
+        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(key, out var arr) || arr.ValueKind != JsonValueKind.Array || arr.GetArrayLength() > limit)
+            throw new InvalidDataException("Unexpected or oversized source field: " + key);
+        return arr.EnumerateArray();
     }
     internal static Pool ParseTournament(string json) {
-        using(var document=JsonDocument.Parse(json)) return TournamentData((Dictionary<string,object>)JsonValue(document.RootElement));
+        if (Encoding.UTF8.GetByteCount(json) > InputPolicy.JsonLimit) throw new InvalidDataException("Source too large.");
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
+        return TournamentData(document.RootElement);
     }
-    static Pool TournamentData(Dictionary<string,object> data) {
-        var pool=new Pool{Name=Field(data,"name"),Tournament=true};
-        foreach(Dictionary<string,object> round in (System.Collections.IEnumerable)data["rounds"]) {
-            var stage=new Stage{Name=Field(round,"round")};
-            foreach(Dictionary<string,object> mod in (System.Collections.IEnumerable)round["mods"]) {
-                int index=0;
-                foreach(var map in (System.Collections.IEnumerable)mod["maps"]) stage.Maps.Add(Parse(map,Field(mod,"mod").ToUpperInvariant()+(++index),null));
+    static Pool TournamentData(JsonElement data) {
+        var pool = new Pool { Name = Field(data,"name"), Tournament = true };
+        int total = 0;
+        foreach (var round in Items(data,"rounds",512)) {
+            var stage = new Stage { Name = Field(round,"round") };
+            foreach (var mod in Items(round,"mods",256)) {
+                int index = 0;
+                foreach (var map in Items(mod,"maps",InputPolicy.MapLimit - total)) {
+                    stage.Maps.Add(Parse(map, Field(mod,"mod").ToUpperInvariant() + (++index), null));
+                    total++;
+                }
             }
             pool.Stages.Add(stage);
         }
         return pool;
     }
-    static object JsonValue(JsonElement value) {
-        switch(value.ValueKind) {
-            case JsonValueKind.Object: return value.EnumerateObject().ToDictionary(x=>x.Name,x=>JsonValue(x.Value));
-            case JsonValueKind.Array: return value.EnumerateArray().Select(JsonValue).ToArray();
-            case JsonValueKind.String: return value.GetString();
-            case JsonValueKind.Number: return value.GetDouble();
-            case JsonValueKind.True: return true;
-            case JsonValueKind.False: return false;
-            default: return null;
+    static Chart Parse(JsonElement map, string slot, Dictionary<int,JsonElement> sets) {
+        if (map.ValueKind != JsonValueKind.Object) {
+            int.TryParse(map.ToString(), out var unresolved);
+            return new Chart { Id = unresolved, Slot = slot, Song = L.T("Карта не найдена в osu!Collector") };
         }
-    }
-    static string Field(Dictionary<string,object> obj,string key) {
-        object v;
-        return obj != null && obj.TryGetValue(key,out v) ? Convert.ToString(v) : "";
-    }
-    static int Number(Dictionary<string,object> obj,string key) {
-        int n; return int.TryParse(Field(obj,key),out n) ? n : 0;
-    }
-    static double? Decimal(Dictionary<string,object> obj,string key) {
-        object value; double parsed;
-        if(obj == null || !obj.TryGetValue(key,out value) || value == null) return null;
-        return double.TryParse(Convert.ToString(value,System.Globalization.CultureInfo.InvariantCulture),
-            System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out parsed)
-            && !double.IsNaN(parsed) && !double.IsInfinity(parsed) ? (double?)parsed : null;
-    }
-    static Chart Parse(object value,string slot, Dictionary<int,Dictionary<string,object>> sets) {
-        var map = value as Dictionary<string,object>;
-        if(map == null) {
-            int id; int.TryParse(Convert.ToString(value),out id);
-            return new Chart { Id = id, Slot = slot, Song = L.T("Карта не найдена в osu!Collector") };
-        }
-        var sid = Number(map,"beatmapset_id");
-        var set = map.ContainsKey("beatmapset") ? map["beatmapset"] as Dictionary<string,object> : null;
-        if(set == null && sets != null) sets.TryGetValue(sid,out set);
-        if(set != null && sid == 0) sid = Number(set,"id");
+        int sid = Number(map,"beatmapset_id");
+        if (!map.TryGetProperty("beatmapset",out var set) || set.ValueKind != JsonValueKind.Object) sets?.TryGetValue(sid,out set);
+        if (sid == 0) sid = Number(set,"id");
         return new Chart { Id = Number(map,"id"), Set = sid, Slot = slot,
-            Song = set == null ? "Beatmap " + Field(map,"id") : Field(set,"artist") + " — " + Field(set,"title"),
-            Difficulty = Field(map,"version"), Stars = Decimal(map,"difficulty_rating"),
-            CS = Decimal(map,"cs"), AR = Decimal(map,"ar"), OD = Decimal(map,"accuracy"),
-            HP = Decimal(map,"drain"), BPM = Decimal(map,"bpm"), Length = Decimal(map,"hit_length"),
-            Checksum = Field(map,"checksum"), Creator = Field(set,"creator"), Mode = Field(map,"mode"), Status = Field(map,"status") };
+            Song = set.ValueKind != JsonValueKind.Object ? "Beatmap " + Number(map,"id") : Field(set,"artist") + " — " + Field(set,"title"),
+            Difficulty = Field(map,"version"), Stars = Decimal(map,"difficulty_rating"), CS = Decimal(map,"cs"),
+            AR = Decimal(map,"ar"), OD = Decimal(map,"accuracy"), HP = Decimal(map,"drain"), BPM = Decimal(map,"bpm"),
+            Length = Decimal(map,"hit_length"), Checksum = Field(map,"checksum"), Creator = Field(set,"creator"),
+            Mode = Field(map,"mode"), Status = Field(map,"status") };
     }
-    public static async Task<Pool> Load(string link) {
-        Uri uri;
-        if(!Uri.TryCreate(link.Trim(),UriKind.Absolute,out uri) || uri.Scheme != "https" ||
+    internal static Pool CollectionData(JsonElement data, JsonElement all) {
+        var pool = new Pool { Name = Field(data,"name"), Description = Field(data,"description") };
+        if (data.TryGetProperty("uploader",out var uploader)) pool.Author = Field(uploader,"username");
+        var sets = Items(all,"beatmapsets",InputPolicy.MapLimit).ToDictionary(x => Number(x,"id"));
+        var stage = new Stage { Name = L.T("Все карты") };
+        foreach (var m in Items(all,"beatmaps",InputPolicy.MapLimit)) stage.Maps.Add(Parse(m,"",sets));
+        int expected = Number(data,"beatmapCount");
+        if (expected > InputPolicy.MapLimit || expected > stage.Maps.Count + Number(data,"unsubmittedBeatmapCount"))
+            throw new InvalidDataException(UiText.Pick("Источник вернул неполный список. Обнови коллекцию и повтори.", "Source returned an incomplete collection. Reload and retry."));
+        pool.Stages.Add(stage);
+        return pool;
+    }
+    internal static bool TrySource(string link, out string kind, out string id) {
+        kind = id = "";
+        if (!Uri.TryCreate(link?.Trim(),UriKind.Absolute,out var uri) || uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
             (uri.Host != "osucollector.com" && uri.Host != "www.osucollector.com"))
-            throw new Exception(L.T("Вставь HTTPS-ссылку на osu!Collector."));
-        var match = Regex.Match(uri.AbsolutePath,@"^/(tournaments|collections)/([0-9]+)(?:/|$)");
-        if(!match.Success) throw new Exception(L.T("Нужна ссылка на турнир или коллекцию."));
-        string url = "https://osucollector.com/api/" + match.Groups[1] + "/" + match.Groups[2];
-        bool tournament = match.Groups[1].Value == "tournaments";
-        var data = await Read(url + (tournament ? "" : "?withBeatmapsets=false"));
-        var pool = new Pool { Name = Field(data,"name"), Tournament = tournament, Source = link.Trim() };
-        if(tournament) {
-            pool=TournamentData(data); pool.Source=link.Trim();
-        } else {
-            var all = await Read(url + "/beatmapsv3?perPage=50000");
-            var sets = ((System.Collections.IEnumerable)all["beatmapsets"]).Cast<Dictionary<string,object>>().ToDictionary(x=>Number(x,"id"));
-            var stage = new Stage { Name = L.T("Все карты") };
-            foreach(var m in (System.Collections.IEnumerable)all["beatmaps"]) stage.Maps.Add(Parse(m,"",sets));
-            pool.Stages.Add(stage);
+            return false;
+        var match = Regex.Match(uri.AbsolutePath,@"^/(tournaments|collections)/([0-9]{1,12})(?:/|$)");
+        if (!match.Success) return false;
+        kind = match.Groups[1].Value; id = match.Groups[2].Value;
+        return true;
+    }
+    public static async Task<Pool> Load(string link, System.Threading.CancellationToken token = default) {
+        if (!TrySource(link, out string kind, out string id)) throw new IOException(L.T("Вставь HTTPS-ссылку на osu!Collector."));
+        string url = "https://osucollector.com/api/" + kind + "/" + id;
+        bool tournament = kind == "tournaments";
+        using var metadata = await InputPolicy.Json(http, url + (tournament ? "" : "?withBeatmapsets=false"), token).ConfigureAwait(false);
+        Pool pool;
+        if (tournament) pool = TournamentData(metadata.RootElement);
+        else {
+            if (Number(metadata.RootElement,"beatmapCount") > InputPolicy.MapLimit) throw new InvalidDataException("Collection exceeds 50,000 difficulties.");
+            using var all = await InputPolicy.Json(http, url + "/beatmapsv3?perPage=50000", token).ConfigureAwait(false);
+            pool = CollectionData(metadata.RootElement,all.RootElement);
         }
-        if(!pool.Stages.Any(s=>s.Maps.Any())) throw new Exception(L.T("В пуле пока нет карт."));
+        pool.Source = new Uri(link.Trim()).GetLeftPart(UriPartial.Path);
+        if (!pool.Stages.Any(s => s.Maps.Count != 0)) throw new InvalidDataException(L.T("В пуле пока нет карт."));
         return pool;
     }
     public static Dictionary<int,string> Inspect(string path,IEnumerable<int> required) {
         var found = new Dictionary<int,string>();
-        using(var zip = ZipFile.OpenRead(path))
+        if (new FileInfo(path).Length > InputPolicy.ArchiveBytes) throw new InvalidDataException("Archive too large.");
+        using(var zip = InputPolicy.OpenArchive(path))
         using(var md5 = MD5.Create()) {
+            InputPolicy.Archive(zip);
             foreach(var file in zip.Entries.Where(e=>e.Name.EndsWith(".osu",StringComparison.OrdinalIgnoreCase))) {
                 if(file.Length > 64*1024*1024) throw new IOException(L.T("Слишком большой файл сложности."));
-                using(var input = file.Open())
+
                 using(var bytes = new MemoryStream()) {
-                    input.CopyTo(bytes);
+                    InputPolicy.CopyEntry(file, bytes);
                     byte[] raw = bytes.ToArray();
                     var match = Regex.Match(Encoding.UTF8.GetString(raw),@"(?m)^BeatmapID\s*:\s*(\d+)\s*$");
                     int id;
                     if(int.TryParse(match.Groups[1].Value,out id))
-                        found[id] = BitConverter.ToString(md5.ComputeHash(raw)).Replace("-","").ToLowerInvariant();
+                        if (!found.TryAdd(id, Convert.ToHexString(md5.ComputeHash(raw)).ToLowerInvariant())) throw new InvalidDataException("Duplicate difficulty ID.");
                 }
             }
         }
         if(required.Any(id=>!found.ContainsKey(id))) throw new IOException(L.T("В архиве отсутствует нужная сложность."));
         return found;
     }
-    public static async Task<Dictionary<int,string>> Fetch(string dest,int set,int[] required) {
-        if(File.Exists(dest)) return Inspect(dest,required);
-        string last = "";
-        foreach(string mirror in new[]{"https://api.nerinyan.moe/d/","https://catboy.best/d/"}) {
-            string temp = dest + "." + Guid.NewGuid().ToString("N") + ".part";
-            try {
-                using(var response = await http.GetAsync(mirror + set,HttpCompletionOption.ResponseHeadersRead)) {
-                    response.EnsureSuccessStatusCode();
-                    using(var stream = await response.Content.ReadAsStreamAsync())
-                    using(var file = File.Create(temp)) {
-                        byte[] buffer = new byte[131072];
-                        int n;
-                        using(var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(10))) {
-                            while((n = await stream.ReadAsync(buffer,0,buffer.Length,deadline.Token)) > 0)
-                                await file.WriteAsync(buffer,0,n,deadline.Token);
-                        }
-                    }
-                }
-                var hashes = Inspect(temp,required);
-                File.Move(temp,dest);
-                return hashes;
-            } catch(Exception e) { last = e.Message; }
-            finally { if(File.Exists(temp)) File.Delete(temp); }
-        }
-        throw new IOException(L.T("Набор ") + set + ": " + last);
-    }
+
 }
 
 class Stable {

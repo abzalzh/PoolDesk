@@ -10,8 +10,10 @@ using System.Collections.Generic;
 class LocalMap { public int Id; public string Hash=""; public string Path=""; public long Length; public long Ticks; }
 class LocalInventory {
     internal List<LocalMap> Maps=new List<LocalMap>();
-    internal LocalMap Exact(Chart map) { return Maps.FirstOrDefault(x=>x.Id==map.Id && (string.IsNullOrEmpty(map.Checksum)||x.Hash.Equals(map.Checksum,StringComparison.OrdinalIgnoreCase))); }
-    internal bool Different(Chart map) { return !string.IsNullOrEmpty(map.Checksum) && Maps.Any(x=>x.Id==map.Id) && Exact(map)==null; }
+    ILookup<int,LocalMap> byId;
+    IEnumerable<LocalMap> Candidates(int id)=>(byId??=Maps.ToLookup(m=>m.Id))[id];
+    internal LocalMap Exact(Chart map) { return Candidates(map.Id).FirstOrDefault(x=>x.Id==map.Id && (string.IsNullOrEmpty(map.Checksum)||x.Hash.Equals(map.Checksum,StringComparison.OrdinalIgnoreCase))); }
+    internal bool Different(Chart map) { return !string.IsNullOrEmpty(map.Checksum) && Candidates(map.Id).Any() && Exact(map)==null; }
     internal static string Md5(byte[] data) { return Convert.ToHexString(MD5.HashData(data)).ToLowerInvariant(); }
     internal static int Id(byte[] data) { var match=Regex.Match(Encoding.UTF8.GetString(data),@"(?m)^BeatmapID\s*:\s*(\d+)\s*$"); int id; return int.TryParse(match.Groups[1].Value,out id)?id:0; }
     internal static LocalInventory Scan(string songs,CancellationToken token,Action<string> log) {
@@ -22,6 +24,7 @@ class LocalInventory {
         var options=new EnumerationOptions { RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint };
         foreach(string path in Directory.EnumerateFiles(songs,"*",options)) {
             token.ThrowIfCancellationRequested();
+            if(path.Split(Path.DirectorySeparatorChar).Any(part=>part.Equals(".pooldesk-staging",StringComparison.OrdinalIgnoreCase) || part.StartsWith("PoolDesk-",StringComparison.OrdinalIgnoreCase)&&part.EndsWith(".staging",StringComparison.OrdinalIgnoreCase)))continue;
             string ext=Path.GetExtension(path);
             if(!ext.Equals(".osu",StringComparison.OrdinalIgnoreCase) && !ext.Equals(".osz",StringComparison.OrdinalIgnoreCase)) continue;
             try {

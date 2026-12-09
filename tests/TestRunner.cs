@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Reflection;
-class TestRunner {
+partial class TestRunner {
  static int passed; static string root;
  static void Check(bool yes,string text) { if(!yes) throw new Exception(text); }
  static void Test(string name,Action test) { test(); passed++; Console.WriteLine("PASS "+name); }
@@ -124,7 +124,7 @@ class TestRunner {
     cancelTimer.Tick+=(s,e)=> {cancelTimer.Stop();Application.OpenForms.Cast<Form>().Last().DialogResult=DialogResult.Cancel;};
     cancelTimer.Start(); Check(Choice.CollectionName(null,"Pool · NM2",2)==null,"cancel accepted");
    });
-   Console.WriteLine("PASS TOTAL: "+passed); return 0;
+   WorkspaceCases(args.Contains("--live")); FeatureCases(); ReleaseCases(); Console.WriteLine("PASS TOTAL: "+passed); return 0;
   } catch(Exception ex) { Console.Error.WriteLine(ex); return 1; }
  }
 }

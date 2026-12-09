@@ -1,0 +1,87 @@
+using System;
+using System.Drawing;
+using System.Linq;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using static DeskUI;
+
+internal class Preferences : DarkForm
+{
+    readonly ListBox categories = new() { Dock = DockStyle.Fill, IntegralHeight = false, AccessibleName = T("Раздел настроек", "Settings category") };
+    readonly Panel content = new() { Dock = DockStyle.Fill };
+    readonly AppSettings settings = AppSettings.Current;
+    TableLayoutPanel section;
+    internal Preferences()
+    {
+        Text = T("Настройки", "Settings") + " · PoolDesk"; Font = new Font("Segoe UI", 10); Size = new Size(760, 565); MinimumSize = new Size(610, 425); StartPosition = FormStartPosition.CenterParent;
+        Body.Padding = new Padding(14);
+        var columns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        columns.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145)); columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        columns.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); columns.Controls.Add(categories, 0, 0); columns.Controls.Add(content, 1, 0); Body.Controls.Add(columns);
+        StyleList(categories);
+        categories.SelectedIndexChanged += (s, e) =>
+        {
+            for (int i = 0; i < content.Controls.Count; i++) content.Controls[i].Visible = i == categories.SelectedIndex;
+        };
+        Category(T("Оформление", "Appearance"));
+        var theme = DeskUI.Combo(Shell.ThemeLabels()); theme.SelectedIndex = Array.IndexOf(Palette.Themes, settings.Theme); Field(T("Тема приложения", "Theme"), theme);
+        var geometry = Check(T("Треугольники на фоне", "Background triangles"), settings.Geometry);
+        var motion = Check(T("Анимации меню и фона", "Menu and background motion"), settings.Motion);
+        var language = DeskUI.Combo("Русский", "English"); language.SelectedIndex = L.English ? 1 : 0; Field(T("Язык после перезапуска", "Language after restart"), language);
+        var sound = Check(T("Звуки завершения и ошибок", "Completion and error sounds"), settings.Sounds);
+        Category("osu!stable");
+        var path = Input("osu!.exe"); path.Text = settings.OsuFolder; Field(T("Папка игры", "Game directory"), path);
+        Field("", Button(T("Определить / выбрать…", "Detect / browse…"), () =>
+        {
+            var found = OsuLocator.Find(path.Text); using var f = new FolderBrowserDialog { SelectedPath = found.FirstOrDefault() ?? path.Text };
+            if (f.ShowDialog(this) == DialogResult.OK) path.Text = f.SelectedPath;
+        }));
+        var copies = Number(T("Количество копий collection.db", "Collection backups to keep"), settings.BackupCount, 3, 50);
+        var pattern = Input("{pool} — {stage}"); pattern.Text = settings.NamePattern; Field(T("Имя коллекции турнира", "Tournament collection name"), pattern);
+        Category(T("Загрузки", "Downloads"));
+        var workers = Number(T("Одновременные загрузки", "Parallel downloads"), settings.ParallelDownloads, 1, 6);
+        var attempts = Number(T("Попыток на зеркало", "Attempts per mirror"), settings.Attempts, 1, 5);
+        var cache = Number(T("Лимит кеша, ГиБ", "Cache limit, GiB"), settings.CacheLimitGB, 1, 50);
+        var video = Check(T("Сохранять видео карт", "Include beatmap videos"), settings.IncludeVideo);
+        var mirrors = new ListBox { Height = 112, IntegralHeight = false }; StyleList(mirrors); mirrors.Items.AddRange(settings.Mirrors.ToArray()); Field(T("Приоритет зеркал", "Mirror priority"), mirrors);
+        Field("", Button(T("Поднять выбранное зеркало", "Move selected mirror up"), () => { int i = mirrors.SelectedIndex; if (i <= 0) return; var item = mirrors.SelectedItem; mirrors.Items.RemoveAt(i); mirrors.Items.Insert(i - 1, item); mirrors.SelectedIndex = i - 1; }));
+        Field("", Button(T("Очистить кеш карт", "Clear map cache"), () => { if (Jobs.Busy) throw new IOException(T("Идёт загрузка.", "Download in progress.")); if (Confirm(this, T("Удалить кеш карт PoolDesk?", "Clear PoolDesk's map cache?"))) AppPaths.CleanCache(0); }));
+        Category(T("О программе", "About"));
+        Field("PoolDesk", DeskUI.Text(BuildInfo.Version, 14)); Field(T("Диагностика", "Diagnostics"), Button(T("Посмотреть и скопировать", "Preview and copy"), () =>
+        {
+            string d = SupportTools.Diagnostics(); if (Confirm(this, d + "\n\n" + T("Скопировать?", "Copy?"))) Clipboard.SetText(d);
+        }));
+        Field("", Button(T("Открыть журналы", "Open logs"), SupportTools.OpenLogs));
+        Field("", Button(T("Проверить обновления", "Check for updates"), () => _ = GuardAsync(this, async () =>
+        {
+            var url = await SupportTools.CheckUpdate(); if (url == null) DarkForm.ShowMessage(this, T("Более свежий стабильный выпуск не найден.", "No newer stable release found."));
+            else if (Confirm(this, url)) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+        })));
+        var save = Button(T("Сохранить", "Save"), () =>
+        {
+            string osu = path.Text.Trim(); if (osu.Length > 0 && !OsuLocator.Valid(osu)) throw new IOException(T("В выбранной папке нет osu!.exe.", "Selected folder does not contain osu!.exe."));
+            if (string.IsNullOrWhiteSpace(pattern.Text)) throw new IOException(T("Введи шаблон имени.", "Enter a name template."));
+            settings.NamePattern = pattern.Text.Trim(); settings.OsuFolder = osu; settings.Theme = Palette.Themes[theme.SelectedIndex]; settings.Geometry = geometry.Checked; settings.Motion = motion.Checked;
+            settings.BackupCount = (int)copies.Value; settings.ParallelDownloads = (int)workers.Value; settings.Attempts = (int)attempts.Value; settings.CacheLimitGB = (int)cache.Value;
+            settings.IncludeVideo = video.Checked; settings.Sounds = sound.Checked; settings.Mirrors = mirrors.Items.Cast<string>().ToList(); settings.Save();
+            bool old = L.English; try { L.English = language.SelectedIndex == 1; if (!L.Save()) throw new IOException("Could not save language."); } finally { L.English = old; }
+            DialogResult = DialogResult.OK;
+        }, true);
+        var close = Button(T("Отмена", "Cancel"), () => DialogResult = DialogResult.Cancel);
+        var footer = Row(save, close); footer.FlowDirection = FlowDirection.RightToLeft; footer.Dock = DockStyle.Bottom; Body.Controls.Add(footer); AcceptButton = save; CancelButton = close;
+        categories.SelectedIndex = 0;
+    }
+    internal void SelectGameTab() => categories.SelectedIndex = 1;
+    void Category(string name)
+    {
+        var tab = new Panel { Dock = DockStyle.Fill, Visible = false, AutoScroll = true };
+        categories.Items.Add(name); content.Controls.Add(tab);
+        section = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Padding = new Padding(14) };
+        section.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43)); section.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 57));
+        tab.Controls.Add(section); var heading = DeskUI.Text(name, 16); Add(section, heading); section.SetColumnSpan(heading, 2);
+    }
+    void Field(string caption, Control c) { int row = section.RowStyles.Count; section.RowCount = row + 1; section.RowStyles.Add(new RowStyle(SizeType.AutoSize)); section.Controls.Add(DeskUI.Text(caption), 0, row); c.Dock = DockStyle.Fill; section.Controls.Add(c, 1, row); }
+    CheckBox Check(string caption, bool value) { var c = new CheckBox { Text = caption, AutoSize = true, Checked = value }; Field("", c); return c; }
+    NumericUpDown Number(string caption, int value, int min, int max) { var c = new NumericUpDown { Maximum = max, Minimum = min, Value = value }; Field(caption, c); return c; }
+}

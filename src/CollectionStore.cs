@@ -41,7 +41,7 @@ static class CollectionStore {
         }
     }
     static void Put(BinaryWriter w,string value) { w.Write((byte)(value.Length==0 ? 0 : 11)); if(value.Length>0) w.Write(value); }
-    internal static CollectionDocument Load(string root) { string path=Path.Combine(root,"collection.db"); return File.Exists(path) ? Read(File.ReadAllBytes(path)) : new CollectionDocument(); }
+    internal static CollectionDocument Load(string root) { string path=Path.Combine(root,"collection.db"); return File.Exists(path) ? Read(InputPolicy.ReadFile(path,128*1024*1024)) : new CollectionDocument(); }
     internal static CollectionChange Add(CollectionDocument doc,string name,IEnumerable<string> hashes) {
         var change=new CollectionChange(); var group=doc.Entries.FirstOrDefault(x=>x.Name==name);
         if(group==null) { group=new CollectionEntry{Name=name}; doc.Entries.Add(group); change.Created=true; }
@@ -58,7 +58,7 @@ static class CollectionStore {
         assertClosed=assertClosed??Stable.Closed; assertClosed();
         string path=Path.Combine(root,"collection.db"); Directory.CreateDirectory(root);
         using(var guard=new FileStream(Path.Combine(root,"collection.db.pooldesk.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
-            byte[] original=File.Exists(path) ? File.ReadAllBytes(path) : null;
+            byte[] original=File.Exists(path) ? InputPolicy.ReadFile(path,128*1024*1024) : null;
             var doc=original==null ? new CollectionDocument() : Read(original); action(doc);
             byte[] bytes=Write(doc); Read(bytes);
             if(original!=null && original.SequenceEqual(bytes)) return;
@@ -67,13 +67,42 @@ static class CollectionStore {
             try {
                 using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) { stream.Write(bytes,0,bytes.Length); stream.Flush(true); }
                 assertClosed();
-                byte[] current=File.Exists(path) ? File.ReadAllBytes(path) : null;
+                using var currentHandle=File.Exists(path)?new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete):null;
+                byte[] current=null;
+                if(currentHandle!=null){
+                    if(currentHandle.Length>128*1024*1024) throw new InvalidDataException("collection.db exceeds 128 MiB.");
+                    current=new byte[(int)currentHandle.Length];currentHandle.ReadExactly(current);
+                }
                 if((original==null)!=(current==null) || original!=null&&!original.SequenceEqual(current)) throw new IOException("collection.db changed during installation; no replacement was performed.");
                 if(original==null) File.Move(temp,path);
-                else File.Replace(temp,path,path+".pooldesk."+DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff")+".bak");
+                else {
+                    string backup=path+".pooldesk."+DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff")+".bak";
+                    File.Replace(temp,path,backup);
+                    if(!InputPolicy.ReadFile(backup,128*1024*1024).SequenceEqual(original)) {
+                        if(InputPolicy.ReadFile(path,128*1024*1024).SequenceEqual(bytes))
+                            File.Replace(backup,path,path+".pooldesk-conflict."+Guid.NewGuid().ToString("N")+".bak");
+                        throw new IOException("Concurrent file replacement detected. Inspect collection.db and its conflict backup.");
+                    }
+                }
                 Rotate(root,backupCount);
             } finally { if(File.Exists(temp)) File.Delete(temp); }
         }
+    }
+    internal static void ReplaceSnapshot(string root,CollectionDocument before,CollectionDocument after,Action guard=null) {
+        var expected=Write(before);
+        Mutate(root,AppSettings.Current.BackupCount,current=>{
+            if(!Write(current).SequenceEqual(expected)) throw new IOException(UiText.Pick("Коллекции изменились. Обнови список перед повтором.","Collections changed. Refresh before retrying."));
+            current.Version=after.Version;
+            current.Entries=after.Entries;
+        },null,guard);
+    }
+    internal static void Export(string path,byte[] bytes) {
+        Read(bytes);
+        string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try {
+            using(var f=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) { f.Write(bytes); f.Flush(true); }
+            File.Move(temp,path,false);
+        } finally { if(File.Exists(temp)) File.Delete(temp); }
     }
     internal static void Rotate(string root,int keep) {
         foreach(var file in new DirectoryInfo(root).GetFiles("collection.db.pooldesk.*.bak").OrderByDescending(f=>f.Name).Skip(Math.Max(3,keep))) {

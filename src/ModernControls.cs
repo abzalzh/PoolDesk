@@ -13,7 +13,7 @@ class DarkComboBox : ComboBox {
                 int x=Width-14,y=Height/2;
                 g.DrawLines(line,new[]{new Point(x-4,y-2),new Point(x,y+2),new Point(x+4,y-2)});
             }
-            using(var border=new Pen(Window.Line,2)) g.DrawRectangle(border,1,1,Width-2,Height-2);
+            using(var border=new Pen(Palette.Current.Stroke,2)) g.DrawRectangle(border,1,1,Width-2,Height-2);
         }
     }
 }
@@ -34,7 +34,7 @@ class GridScroll : Control {
         grid.MouseWheel+=(s,e)=>MoveTo(Current-Math.Sign(e.Delta)*3);
     }
     void MoveTo(int row) { if(grid.Rows.Count>0) grid.FirstDisplayedScrollingRowIndex=Math.Clamp(row,0,MaxRow); Invalidate(); }
-    protected override void OnPaint(PaintEventArgs e) { base.OnPaint(e); if(MaxRow>0) using(var b=new SolidBrush(Color.FromArgb(91,103,128))) e.Graphics.FillRectangle(b,Thumb); }
+    protected override void OnPaint(PaintEventArgs e) { base.OnPaint(e); if(MaxRow>0) using(var b=new SolidBrush(Palette.Current.Muted)) e.Graphics.FillRectangle(b,Thumb); }
     protected override void OnMouseDown(MouseEventArgs e) {
         base.OnMouseDown(e); if(e.Button!=MouseButtons.Left) return;
         if(!Thumb.Contains(e.Location)) MoveTo(Current+(e.Y<Thumb.Top?-VisibleRows:VisibleRows));

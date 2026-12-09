@@ -26,6 +26,7 @@ class DarkForm : Form {
         TextChanged += delegate { caption.Text = Text; };
         RefreshChromeLanguage();
     }
+    protected override void OnShown(EventArgs e) {ThemeManager.Apply(this);base.OnShown(e);}
     internal void RefreshChromeLanguage() {
         minimize.AccessibleName = L.T("Свернуть"); maximize.AccessibleName = L.T("Развернуть / восстановить"); close.AccessibleName = L.T("Закрыть");
     }
@@ -68,7 +69,7 @@ class DarkForm : Form {
     }
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);
-        using(var pen=new Pen(Color.FromArgb(55,64,83))) e.Graphics.DrawRectangle(pen,0,0,ClientSize.Width-1,ClientSize.Height-1);
+        using(var pen=new Pen(Palette.Current.Stroke)) e.Graphics.DrawRectangle(pen,0,0,ClientSize.Width-1,ClientSize.Height-1);
     }
     internal static void ShowMessage(IWin32Window owner,string message) {
         using(var dialog=new DarkForm { Text="PoolDesk", Size=new Size(680,360), MinimumSize=new Size(540,280),

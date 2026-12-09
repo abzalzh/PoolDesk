@@ -21,10 +21,11 @@ class DownloadQueue {
     internal static readonly Dictionary<string,string> Mirrors=new Dictionary<string,string> {
         {"Nerinyan","https://api.nerinyan.moe/d/"},{"Catboy","https://catboy.best/d/"},{"Sayobot","https://dl.sayobot.cn/beatmaps/download/full/"}
     };
+    static readonly HttpClient shared = new HttpClient { Timeout=Timeout.InfiniteTimeSpan };
     readonly HttpClient client;
     internal DownloadQueue(HttpClient client=null) {
-        this.client=client??new HttpClient { Timeout=Timeout.InfiniteTimeSpan };
-        if(!this.client.DefaultRequestHeaders.UserAgent.Any()) this.client.DefaultRequestHeaders.UserAgent.ParseAdd("PoolDesk/1.1");
+        this.client=client??shared;
+        if(!this.client.DefaultRequestHeaders.UserAgent.Any()) this.client.DefaultRequestHeaders.UserAgent.ParseAdd("PoolDesk/"+BuildInfo.Version);
     }
     internal static Dictionary<int,string> Validate(string file,IEnumerable<Chart> requested) {
         var maps=requested.ToList(); var found=Pool.Inspect(file,maps.Select(m=>m.Id));
@@ -34,7 +35,10 @@ class DownloadQueue {
     }
     internal async Task<Dictionary<int,string>> Fetch(string destination,int set,List<Chart> maps,AppSettings settings,DownloadControl control,CancellationToken token,Action<long,long,string> progress,Action<string> log) {
         if(File.Exists(destination)) {
-            try { return Validate(destination,maps); } catch(InvalidDataException) { File.Delete(destination); } catch(IOException) { File.Delete(destination); }
+            try { return Validate(destination,maps); }
+            catch(Exception ex) when(ex is IOException or InvalidDataException) {
+                if(!AppPaths.Inside(destination,AppPaths.Cache)) throw new IOException(UiText.Pick("Файл с таким именем уже существует. Выбери другую папку: ","An unrelated file already exists. Choose a different folder: ")+destination,ex);
+            }
         }
         string last="";
         foreach(string mirror in settings.Mirrors) {
@@ -45,11 +49,14 @@ class DownloadQueue {
                     string url=endpoint+set;
                     if(!settings.IncludeVideo && mirror=="Sayobot") url=url.Replace("/full/","/novideo/");
                     if(!settings.IncludeVideo && mirror=="Nerinyan") url+="?nv=1";
-                    await Download(url,destination,control,token,(n,total)=>progress(n,total,mirror));
+                    using var attemptDeadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+                    attemptDeadline.CancelAfter(TimeSpan.FromMinutes(15));
+                    await Download(url,destination,control,attemptDeadline.Token,(n,total)=>progress(n,total,mirror));
                     var found=Validate(destination+".part",maps);
                     if(!settings.IncludeVideo) StripVideo(destination+".part");
-                    File.Move(destination+".part",destination,true);
+                    File.Move(destination+".part",destination,AppPaths.Inside(destination,AppPaths.Cache));
                     if(File.Exists(destination+".part.json")) File.Delete(destination+".part.json");
+                    log("VERIFIED set="+set+" mirror="+mirror+" checksums="+maps.Count(m=>!string.IsNullOrEmpty(m.Checksum))+"/"+maps.Count);
                     return found;
                 } catch(OperationCanceledException) when(token.IsCancellationRequested) { throw; }
                 catch(Exception ex) {
@@ -62,11 +69,22 @@ class DownloadQueue {
         }
         throw new IOException("All mirrors failed for beatmapset "+set+": "+last);
     }
+    internal static async Task ExportArchive(string source,string destination,CancellationToken token){
+        string temp=destination+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var input=File.OpenRead(source))
+            using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072,true)){
+                await input.CopyToAsync(output,token);output.Flush(true);
+            }
+            token.ThrowIfCancellationRequested();File.Move(temp,destination);
+        }finally{if(File.Exists(temp))File.Delete(temp);}
+    }
     internal static void StripVideo(string path) {
         var extensions=new HashSet<string>(StringComparer.OrdinalIgnoreCase){".avi",".mp4",".m4v",".flv",".wmv",".mkv",".mov",".webm",".mpg",".mpeg",".ogv",".3gp"};
         string temp=path+".filtered";
         try {
-            using(var source=System.IO.Compression.ZipFile.OpenRead(path)) {
+            using(var source=InputPolicy.OpenArchive(path)) {
+                InputPolicy.Archive(source);
                 if(!source.Entries.Any(e=>extensions.Contains(Path.GetExtension(e.Name)))) return;
                 using var file=File.Create(temp);
                 using var output=new System.IO.Compression.ZipArchive(file,System.IO.Compression.ZipArchiveMode.Create);
@@ -75,9 +93,9 @@ class DownloadQueue {
                     if(extensions.Contains(Path.GetExtension(entry.Name))) continue;
                     expanded=checked(expanded+entry.Length);
                     if(expanded>2L*1024*1024*1024) throw new InvalidDataException("Expanded archive exceeds 2 GiB.");
-                    using var input=entry.Open();
+
                     using var dest=output.CreateEntry(entry.FullName,System.IO.Compression.CompressionLevel.Fastest).Open();
-                    input.CopyTo(dest);
+                    InputPolicy.CopyEntry(entry,dest);
                 }
             }
             File.Move(temp,path,true);
@@ -95,7 +113,7 @@ class DownloadQueue {
             if(offset>0) { request.Headers.Range=new RangeHeaderValue(offset,null); request.Headers.TryAddWithoutValidation("If-Range",state.ETag); }
             using(var headers=CancellationTokenSource.CreateLinkedTokenSource(token)) {
                 headers.CancelAfter(TimeSpan.FromSeconds(45));
-                using(var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,headers.Token)) {
+                using(var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,headers.Token).WaitAsync(headers.Token)) {
                     if(response.StatusCode==HttpStatusCode.RequestedRangeNotSatisfiable) { DeletePartial(destination); throw new IOException("Partial file expired; restarting."); }
                     if((int)response.StatusCode==429) {
                         var delay=response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date-DateTimeOffset.UtcNow) ?? TimeSpan.FromSeconds(5);
@@ -103,10 +121,11 @@ class DownloadQueue {
                     }
                     response.EnsureSuccessStatusCode();
                     bool append=offset>0 && response.StatusCode==HttpStatusCode.PartialContent && response.Content.Headers.ContentRange?.From==offset && response.Headers.ETag?.ToString()==state.ETag;
+                    if(response.Content.Headers.ContentType?.MediaType is "text/html" or "application/json") throw new InvalidDataException("Mirror returned an error document instead of an archive.");
                     if(response.StatusCode==HttpStatusCode.PartialContent && !append) { DeletePartial(destination); throw new IOException("Invalid byte range response."); }
                     if(!append) offset=0;
                     AppPaths.Save(metadata,new PartialDownload{Url=url,ETag=response.Headers.ETag?.ToString()??""});
-                    long total=offset+(response.Content.Headers.ContentLength??0);
+                    long total=response.Content.Headers.ContentLength is long length ? checked(offset+length) : 0;
                     if(total>2L*1024*1024*1024) throw new InvalidDataException("Archive exceeds 2 GiB.");
                     using(var input=await response.Content.ReadAsStreamAsync(token))
                     using(var output=new FileStream(partial,append?FileMode.Append:FileMode.Create,FileAccess.Write,FileShare.Read,131072,true)) {
@@ -114,7 +133,7 @@ class DownloadQueue {
                         while(true) {
                             await control.Wait(token);
                             int n;
-                            using(var read=CancellationTokenSource.CreateLinkedTokenSource(token)) { read.CancelAfter(TimeSpan.FromSeconds(45)); n=await input.ReadAsync(buffer,read.Token); }
+                            using(var read=CancellationTokenSource.CreateLinkedTokenSource(token)) { read.CancelAfter(TimeSpan.FromSeconds(45)); n=await input.ReadAsync(buffer.AsMemory(),read.Token).AsTask().WaitAsync(read.Token); }
                             if(n==0) break;
                             received+=n; if(received>2L*1024*1024*1024) throw new InvalidDataException("Archive exceeds 2 GiB.");
                             await output.WriteAsync(buffer.AsMemory(0,n),token); progress(received,total);
