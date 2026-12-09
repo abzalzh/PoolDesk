@@ -41,16 +41,16 @@ partial class TestRunner
             string game = Dir("release-queue-game"), songs = Path.Combine(game, "Songs"); Directory.CreateDirectory(songs);
             File.WriteAllBytes(Path.Combine(game, "osu!.exe"), Array.Empty<byte>()); File.WriteAllBytes(Path.Combine(songs, "local.osu"), Map(73));
             var plan = new BatchPlan { Name = "6 Digit World Cup", Stage = "Finals", Collection = "Finals", Maps = new() { Chart(73) }, Root = game, Destination = Dir("release-queue-cache") };
-            var control = new DownloadControl(); control.Pause(); var first = Jobs.Run(plan, control: control);
+            var control = new DownloadControl(); control.Pause(); var first = Jobs.Run(plan, control: control, assertClosed: FixtureGuard(game));
             try
             {
                 Until(() => Jobs.Active?.Id == plan.Id);
-                var next = plan.RetryWith(plan.Maps); var waiting = Jobs.Run(next);
+                var next = plan.RetryWith(plan.Maps); var waiting = Jobs.Run(next, assertClosed: FixtureGuard(game));
                 Until(() => File.Exists(next.PathName)); Jobs.Cancel(next.Id);
                 Fails(() => Pump(waiting));
                 Check(Jobs.Read().Single(p => p.Id == next.Id).State == "Cancelled" && Jobs.Active?.Id == plan.Id && control.Paused, "cancel targeted the wrong job");
                 control.Resume(); var receipt = Pump(first);
-                var retry = next.RetryWith(next.Maps); var replay = Pump(Jobs.Run(retry));
+                var retry = next.RetryWith(next.Maps); var replay = Pump(Jobs.Run(retry, assertClosed: FixtureGuard(game)));
                 Check(receipt.Id != replay.Id && Jobs.Read().Single(p => p.Id == next.Id).State == "Cancelled" && retry.State == "Completed", "retry rewrote history");
             }
             finally { control.Resume(); if (!first.IsCompleted) Pump(first); }
@@ -95,8 +95,11 @@ partial class TestRunner
             Check(stage.Maps.Count == 8 && pool.SelectSlot("NM1").Maps.Count == 1, "filter changed the installation scope");
             search.Clear(); family.SelectedIndex = 0; grid.CurrentCell = grid.Rows[2].Cells[0]; Application.DoEvents();
             var details = controls.OfType<Button>().Single(b => b.Text == "Параметры карты").Parent;
-            Check(grid.Height >= grid.ColumnHeadersHeight + 2 * grid.RowTemplate.Height && grid.Bottom <= details.Top, "details obscured the tournament grid");
+            void CheckTable() => Check(grid.Height >= grid.ColumnHeadersHeight + 2 * grid.RowTemplate.Height && grid.Bottom <= details.Top,
+                $"Tournament grid {grid.Bounds}, details {details.Bounds}, shell {shell.Size}, DPI {shell.DeviceDpi}");
+            CheckTable();
             Snap(shell, "release-tournament");
+            shell.Size = new Size(760, 530); Application.DoEvents(); CheckTable();
             shell.Close();
         });
         Test("home renders actionable recent pools and switches to compact navigation", () =>

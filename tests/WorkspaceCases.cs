@@ -130,7 +130,7 @@ partial class TestRunner
             var game = Dir("live-game"); File.WriteAllBytes(Path.Combine(game, "osu!.exe"), Array.Empty<byte>());
             var settings = new AppSettings { Attempts = 1, ParallelDownloads = 1, Mirrors = new() { "Sayobot", "Catboy", "Nerinyan" } };
             using var liveTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-            var receipt = Pump(Task.Run(() => new InstallEngine(settings).Run(pool, pool.Stages[0], new List<Chart> { map }, game, Dir("live-cache"), "Selected", new(), new(), liveTimeout.Token, null)).WaitAsync(TimeSpan.FromSeconds(125)));
+            var receipt = Pump(Task.Run(() => new InstallEngine(settings, assertClosed: FixtureGuard(game)).Run(pool, pool.Stages[0], new List<Chart> { map }, game, Dir("live-cache"), "Selected", new(), new(), liveTimeout.Token, null)).WaitAsync(TimeSpan.FromSeconds(125)));
             Console.WriteLine("LIVE collection=" + pool.Stages[0].Maps.Count + " stages=" + tour.Stages.Count + " requested=" + map.Id + " sourceChecksum=" + map.Checksum + " outcome=" + receipt.State + " " + string.Join(" ", receipt.Errors));
             Check(receipt.CollectionCommitted && CollectionStore.Load(game).Entries.Single().Hashes.Single() == map.Checksum, "live exact install");
         });

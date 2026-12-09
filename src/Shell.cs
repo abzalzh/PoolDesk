@@ -73,7 +73,13 @@ internal sealed class Shell : DarkForm
         FormClosing += (s, e) => { if (Jobs.Busy || tournament.Working || screens.OfType<CollectionPage>().Any(x => x.Working)) { e.Cancel = true; DarkForm.ShowMessage(this, T("Операция ещё идёт. Открой загрузки для отмены.", "An operation is in progress. Open Downloads to cancel.")); } };
         FormClosed += (s, e) => { Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
         Jobs.Changed += JobChanged; Navigate(0); ThemeManager.Apply(this);
-        Shown += async (s, e) => { var a = Screen.FromControl(this).WorkingArea; if (Height > a.Height || Width > a.Width) Bounds = Rectangle.Intersect(Bounds, a); await RefreshGameStatus(); };
+        Shown += async (s, e) => {
+            var area = Screen.FromControl(this).WorkingArea;
+            Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            if (StartPosition != FormStartPosition.Manual)
+                Location = new Point(Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - Width)), Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+            await RefreshGameStatus();
+        };
     }
     protected override void WndProc(ref Message m) { base.WndProc(ref m); if (m.Msg == 0x001A && IsHandleCreated && AppSettings.Current.Theme == "System") BeginInvoke(new Action(() => { if (!IsDisposed) ApplyTheme(); })); }
     void OpenRecent(RecentPool item)

@@ -57,13 +57,15 @@ class Window : DarkForm {
         StartPosition = FormStartPosition.CenterScreen; Font = new Font("Segoe UI Variable Text",10); BackColor = Bg; ForeColor = Ink;
         DoubleBuffered = true;
         Shown += delegate {
+            if (!TopLevel) return;
             var area=Screen.FromControl(this).WorkingArea;
             MinimumSize=new Size(Math.Min(MinimumSize.Width,area.Width),Math.Min(MinimumSize.Height,area.Height));
             Size=new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
         };
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        var page = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20,12,20,14), ColumnCount = 1, RowCount = 10 };
-        page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); Body.Controls.Add(page);
+        var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        var page = new TableLayoutPanel { Dock = DockStyle.Top, Padding = new Padding(20,12,20,14), ColumnCount = 1, RowCount = 10 };
+        page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); viewport.Controls.Add(page); Body.Controls.Add(viewport);
         for(int i=0;i<10;i++) page.RowStyles.Add(i == 5 ? new RowStyle(SizeType.Percent,100) : new RowStyle(SizeType.AutoSize));
         brand = Row(); brand.Margin = new Padding(0,0,0,12);
         var mark = new PictureBox { Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(34,34), Margin = new Padding(0,0,10,0) };
@@ -191,6 +193,24 @@ class Window : DarkForm {
         DragDrop+=async(s,e)=>{if(e.Data.GetData(DataFormats.FileDrop) is string[] paths&&paths.Length==1)await OpenFilePool(paths[0]);};
         link.AllowDrop=true;link.DragEnter+=(s,e)=>{if(e.Data.GetDataPresent(DataFormats.Text))e.Effect=DragDropEffects.Copy;};
         link.DragDrop+=(s,e)=>link.Text=e.Data.GetData(DataFormats.Text) as string??"";
+        // WinForms can give a percentage row zero height when its auto-sized siblings wrap.
+        // Give the table room for three rows and let the containing viewport scroll on small screens.
+        bool resizePending = false;
+        void FitPage() {
+            if (resizePending || !page.IsHandleCreated || page.IsDisposed) return;
+            resizePending = true;
+            page.BeginInvoke(new Action(() => {
+                resizePending = false;
+                if (page.IsDisposed || !page.Visible) return;
+                var rows = page.GetRowHeights();
+                if (rows.Length < 10) return;
+                int tableHeight = list.ColumnHeadersHeight + 3 * list.RowTemplate.Height + 2;
+                int minimum = page.Padding.Vertical + rows.Sum() - rows[5] + tableHeight;
+                int height = Math.Max(viewport.ClientSize.Height, minimum);
+                if (page.Height != height) page.Height = height;
+            }));
+        }
+        page.Layout += (s,e) => FitPage(); viewport.Resize += (s,e) => FitPage(); page.VisibleChanged += (s,e) => FitPage();
         ApplyLanguage(); Toggle();
     }
     internal void ApplyLanguage() {

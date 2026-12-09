@@ -110,7 +110,7 @@ partial class TestRunner
         {
             string game = Dir("job-game"); string songs = Path.Combine(game, "Songs"); Directory.CreateDirectory(songs); File.WriteAllBytes(Path.Combine(game, "osu!.exe"), Array.Empty<byte>());
             File.WriteAllBytes(Path.Combine(songs, "job.osu"), Map(1)); var plan = new BatchPlan { Name = "Job", Stage = "Solo", Root = game, Destination = Dir("job-cache"), Collection = "Selected", Maps = new() { Chart(1) } };
-            var rec = Pump(Jobs.Run(plan)); var saved = Jobs.Read().Single(p => p.Id == plan.Id);
+            var rec = Pump(Jobs.Run(plan, assertClosed: FixtureGuard(game))); var saved = Jobs.Read().Single(p => p.Id == plan.Id);
             Check(saved.State == "Completed" && rec.Skipped == 1 && saved.Receipt == rec.Id && rec.JobId == saved.Id && CollectionStore.Load(game).Entries.Single().Hashes.Single() == Chart(1).Checksum, "job persistence");
         });
     }

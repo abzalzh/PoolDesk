@@ -18,6 +18,7 @@ partial class TestRunner {
  static void Test(string name,Action test) { test(); passed++; Console.WriteLine("PASS "+name); }
  static void Fails(Action test) { bool failed=false; try { test(); } catch { failed=true; } Check(failed,"Expected failure"); }
  static string Dir(string name) { string p=Path.Combine(root,name); Directory.CreateDirectory(p); return p; }
+ static Action FixtureGuard(string dir) => () => Check(AppPaths.Inside(dir, root) && new FileInfo(Path.Combine(dir, "osu!.exe")).Length == 0, "Expected an isolated test game");
  static byte[] Map(int id) => Encoding.UTF8.GetBytes("osu file format v14\n\n[General]\nAudioFilename: audio.wav\nMode: 0\n[Metadata]\nTitle: Test\nArtist: PoolDesk\nCreator: Tests\nVersion: Offline\nBeatmapID: "+id+"\nBeatmapSetID: 1\n[Difficulty]\nHPDrainRate:5\nCircleSize:4\nOverallDifficulty:7\nApproachRate:9\nSliderMultiplier:1.4\nSliderTickRate:1\n[TimingPoints]\n0,500,4,2,1,100,1,0\n[HitObjects]\n64,64,1000,1,0,0:0:0:0:\n448,320,1250,1,0,0:0:0:0:\n64,64,1500,1,0,0:0:0:0:\n448,320,1750,1,0,0:0:0:0:\n");
  static Chart Chart(int id) => new Chart{Id=id,Set=id,Slot="NM"+id,Song="Test",Difficulty="Offline",Checksum=LocalInventory.Md5(Map(id))};
  static byte[] Zip(int id,string filename="map.osu") { using(var memory=new MemoryStream()) { using(var z=new ZipArchive(memory,ZipArchiveMode.Create,true)) { using(var stream=z.CreateEntry(filename).Open()) stream.Write(Map(id)); } return memory.ToArray(); } }

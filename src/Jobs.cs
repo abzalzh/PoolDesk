@@ -61,8 +61,9 @@ internal static class Jobs
         if (id == Active?.Id) Control?.Resume();
     }
     internal static async Task<InstallReceipt> Run(BatchPlan plan, LocalInventory inventory = null, DownloadControl control = null,
-        CancellationToken token = default, IProgress<TransferProgress> extra = null)
+        CancellationToken token = default, IProgress<TransferProgress> extra = null, Action assertClosed = null)
     {
+        assertClosed ??= Stable.Closed;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
         bool queued, acquired = false;
         lock (pending)
@@ -84,7 +85,7 @@ internal static class Jobs
             var stage = new Stage { Name = plan.Stage, Maps = plan.Maps };
             var pool = new Pool { Name = plan.Name, Source = plan.Source, Stages = new() { stage } };
             var settings = AppSettings.Current;
-            if (plan.Root.Length > 0) Stable.Closed();
+            if (plan.Root.Length > 0) assertClosed();
             var local = inventory ?? (plan.Root.Length > 0 ? await Task.Run(() => LocalInventory.Scan(Stable.Songs(plan.Root), ct, _ => { }), ct) : new LocalInventory());
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var progress = new Progress<TransferProgress>(p =>
@@ -93,7 +94,7 @@ internal static class Jobs
                 ProgressText = p.Done + "/" + p.Total + " · " + (p.Bytes / 1048576d).ToString("0.0") + " MiB · " + (p.Bytes / 1048576d / Math.Max(1, watch.Elapsed.TotalSeconds)).ToString("0.0") + " MiB/s · " + p.Message;
                 extra?.Report(p); Changed?.Invoke();
             });
-            var receipt = await Task.Run(() => new InstallEngine(settings).Run(pool, stage, plan.Maps, plan.Root, plan.Destination, plan.Collection, local, Control, ct, progress, plan.Id));
+            var receipt = await Task.Run(() => new InstallEngine(settings, assertClosed: assertClosed).Run(pool, stage, plan.Maps, plan.Root, plan.Destination, plan.Collection, local, Control, ct, progress, plan.Id));
             plan.Receipt = receipt.Id; plan.State = receipt.State; plan.FailedSets = receipt.FailedSets;
             plan.Message = T("Установленных папок: ", "Installed folders: ") + receipt.Folders.Count(f => Directory.Exists(f.Path)) +
                 T(" · коллекция записана: ", " · collection committed: ") + (receipt.CollectionCommitted ? T("да", "yes") : T("нет", "no"));
