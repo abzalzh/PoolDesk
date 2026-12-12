@@ -1,16 +1,22 @@
-## PoolDesk 2.3.0 для Windows x64
+# PoolDesk 2.4.0 · Windows x64
 
-На главной можно вернуться к недавно открытому маппулу, продолжить тренировку и посмотреть, чем закончилась загрузка. Сохранились знакомые фиолетовые акценты и переключение между тёмной, светлой, фиолетовой и системной темами.
+## Русский
 
-- **Турниры.** Ищи карту по треку, мапперу, сложности или слоту. Например, выбери группу HD и введи часть названия песни. Щелчок по строке показывает параметры карты. Установка одного слота по всем стадиям доступна отдельно.
-- **Коллекции.** Выбирай отдельные сложности из osu!Collector. Менеджер показывает отсутствующие файлы, локальный путь и все коллекции, где встречается карта.
-- **Тренировки.** Локальные проекты Solo и Team хранят попытки, состав и заметки. Планировщик учитывает назначенный приоритет и умеет показывать карты без попыток. При сохранении проверяются внешние изменения проекта.
-- **Загрузки.** Ожидающее задание можно отменить отдельно. Повтор сохраняет исходный отчёт. Если новый источник не открылся, прежний список карт остаётся доступен.
+**Обновляй маппул без повторной загрузки всех карт.** Установи стадию или турнир, открой тот же источник после изменений и выбери Smart Sync. В окне сравнения видны замены слотов и версий. Устаревшие записи остаются в коллекции, пока ты явно не подтвердишь их удаление. Существующие файлы Songs и история тренировок сохраняются.
 
-Для установки или обновления скачай **PoolDesk-2.3.0-Setup.exe**. Для запуска без установки распакуй **PoolDesk-2.3.0-win-x64.zip** и открой **PoolDesk.exe**. Исходники и SHA-256 приложены отдельно.
+- **Проверка стадии** отличает установленную сложность от архива, показывает расхождения MD5 и позволяет скопировать список проблемных слотов для команды. Если MD5 отсутствует, проверить версию по одному ID невозможно.
+- **Коллекции и турниры** получили контекстное меню. Открывай папку, копируй ссылки и ID, слушай локальные MP3/WAV, добавляй отдельные карты в проект. Ускорены фильтрация и повторное чтение индекса.
+- **Тренировки** показывают очередь приоритетных слотов. Импорт из временной копии scores.db распознаёт однозначные совпадения MD5 в osu!standard. Выбери игрока, проверь результаты и подтверди добавление. ScoreV1 и ScoreV2 разделены.
+- **Интерфейс** сохраняет фильтры и отметки при смене языка. На главной можно продолжить турнир, открыть проект и проверить статус загрузки.
+
+Для обновления закрой PoolDesk и запусти **PoolDesk-2.4.0-Setup.exe**. Portable-версию **PoolDesk-2.4.0-win-x64.zip** распакуй в отдельную папку. Сверь SHA-256 с **SHA256SUMS.txt**. Сборки без цифровой подписи. Обе используют профиль `%LOCALAPPDATA%\PoolDesk`. Перед записью в игру закрой osu!stable. Для установки из версии 2.3.0 создай первый снимок повторной установкой полной стадии или турнира.
 
 ## English
 
-PoolDesk 2.3.0 brings recent pools, practice projects and download history into one Windows workspace. Search a tournament by slot, mapper, track or difficulty. Install individual difficulties, find missing local files and inspect collection membership. The Solo/Team planner highlights unplayed maps and respects player-assigned priorities. Queue cancellation targets the selected job, and each retry keeps its own receipt.
+Reopen a previously installed stage or tournament and choose **Smart Sync** to preview changes. Only added or changed maps are queued. Collection removal is opt-in. Songs files and practice history stay intact. Create the first snapshot in 2.4.0 by installing a complete stage or tournament.
 
-Use **Setup.exe** to install or update, or extract the **win-x64.zip** for a portable copy.
+Stage checks distinguish verified difficulties, ID-only matches, archives and conflicts. Share missing slots, open a local folder, preview audio or add a difficulty to a project from the context menu. The practice queue prioritises underplayed or inconsistent maps. Optional read-only scores.db import previews exact osu!standard MD5 matches and keeps ScoreV1 and ScoreV2 separate. Change language without restarting.
+
+Close PoolDesk and run **PoolDesk-2.4.0-Setup.exe**, or extract **PoolDesk-2.4.0-win-x64.zip** to a new directory and start PoolDesk.exe. Both unsigned builds use the same local profile. Check **SHA256SUMS.txt** and close osu!stable before modifying collections.
+
+PoolDesk is an independent, unofficial project. It is not affiliated with ppy or osu!Collector. See the README for the AI disclosure and third-party acknowledgements.
