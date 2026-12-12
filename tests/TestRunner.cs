@@ -125,7 +125,26 @@ partial class TestRunner {
     cancelTimer.Tick+=(s,e)=> {cancelTimer.Stop();Application.OpenForms.Cast<Form>().Last().DialogResult=DialogResult.Cancel;};
     cancelTimer.Start(); Check(Choice.CollectionName(null,"Pool · NM2",2)==null,"cancel accepted");
    });
-   WorkspaceCases(args.Contains("--live")); FeatureCases(); ReleaseCases(); PolishCases(); ReliabilityCases(); ScoreCases(); SyncCases(); InterfaceCases(); Console.WriteLine("PASS TOTAL: "+passed); return 0;
+   // DoEvents alone can uninstall the UI synchronization context between test windows.
+   // Use the same WinForms message loop as the app for all asynchronous UI scenarios.
+   Control.CheckForIllegalCrossThreadCalls = true;
+   Application.ThreadException += (_, e) => throw new Exception("Unhandled UI exception", e.Exception);
+   Exception failure = null;
+   void RunWorkspace(object sender, EventArgs e)
+   {
+       Application.Idle -= RunWorkspace;
+       try
+       {
+           WorkspaceCases(args.Contains("--live")); FeatureCases(); ReleaseCases(); PolishCases();
+           ReliabilityCases(); ScoreCases(); SyncCases(); InterfaceCases();
+       }
+       catch (Exception error) { failure = error; }
+       finally { Application.ExitThread(); }
+   }
+   Application.Idle += RunWorkspace;
+   Application.Run();
+   if (failure != null) throw new Exception("Workspace tests failed", failure);
+   Console.WriteLine("PASS TOTAL: "+passed); return 0;
   } catch(Exception ex) { Console.Error.WriteLine(ex); return 1; }
  }
 }

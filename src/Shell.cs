@@ -40,6 +40,11 @@ internal sealed class Shell : DarkForm
             chrome.ColumnStyles.Add(new ColumnStyle(style, style == SizeType.Percent ? 100 : 0));
         chrome.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var brand = DeskUI.Text("PoolDesk", 14); brand.Anchor = section.Anchor = AnchorStyles.Left;
+        section.AutoSize = false;
+        section.AutoEllipsis = true;
+        section.Dock = DockStyle.Fill;
+        section.TextAlign = ContentAlignment.MiddleLeft;
+        chrome.Resize += (_, _) => brand.Visible = chrome.Width >= menu.Width + center.Width + appearance.Width + brand.Width + LogicalToDeviceUnits(190);
         menu.Anchor = appearance.Anchor = center.Anchor = AnchorStyles.Left;
         chrome.Controls.Add(menu, 0, 0); chrome.Controls.Add(brand, 1, 0); chrome.Controls.Add(section, 2, 0); chrome.Controls.Add(center, 3, 0); chrome.Controls.Add(appearance, 4, 0);
         top.Controls.Add(chrome); Body.Controls.Add(host); Body.Controls.Add(rail); Body.Controls.Add(top);

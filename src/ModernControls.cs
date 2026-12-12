@@ -3,6 +3,21 @@ using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 
+internal sealed class DeskGrid : DataGridView
+{
+    public DeskGrid() { DoubleBuffered = true; }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (HorizontalScrollBar.Visible && VerticalScrollBar.Visible && !SystemInformation.HighContrast)
+        {
+            using var brush = new SolidBrush(BackgroundColor);
+            e.Graphics.FillRectangle(brush, VerticalScrollBar.Left, HorizontalScrollBar.Top,
+                VerticalScrollBar.Width, HorizontalScrollBar.Height);
+        }
+    }
+}
+
 internal static class Design
 {
     internal const string Face = "Segoe UI";

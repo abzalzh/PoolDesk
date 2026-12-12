@@ -17,12 +17,18 @@ class HistoryDialog : DarkForm {
     internal HistoryDialog() {
         Text=UiText.Pick("История установок","Installation history"); Font=new Font("Segoe UI Variable Text",10); Size=new Size(940,550); MinimumSize=new Size(760,420); StartPosition=FormStartPosition.CenterParent;
         var panel=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(20)};
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         panel.RowStyles.Add(new RowStyle(SizeType.Percent,100)); for(int i=1;i<4;i++) panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); Body.Controls.Add(panel);
         var list=new ListBox{Dock=DockStyle.Fill,BackColor=Window.Surface,ForeColor=Window.Ink,HorizontalScrollbar=true}; panel.Controls.Add(list);
         DeskUI.StyleList(list);
         var note=new Label{AutoSize=true,ForeColor=Window.Muted,Text=UiText.Pick("Удаляются только добавленные этой установкой записи. Изменённые и общие карты сохраняются.","Only entries added by this installation are removed. Changed and shared maps are kept."),Margin=new Padding(0,12,0,8)}; panel.Controls.Add(note);
         var maps=new CheckBox{Text=UiText.Pick("Также удалить неизменённые карты, созданные PoolDesk","Also delete unchanged maps created by PoolDesk"),AutoSize=true,ForeColor=Window.Ink}; panel.Controls.Add(maps);
-        var remove=new Button{Text=UiText.Pick("Удалить этот пул","Remove this pool"),Height=40,Dock=DockStyle.Fill,BackColor=Window.Pink,FlatStyle=FlatStyle.Flat}; panel.Controls.Add(remove);
+        var remove=new ReadableButton { Text=UiText.Pick("Откатить установку…","Undo installation…"), AutoSize=true,
+            MinimumSize=new Size(0,Design.ControlHeight), Padding=new Padding(10,3,10,3), Anchor=AnchorStyles.Left, Enabled=false };
+        panel.Controls.Add(remove);
+        bool working = false;
+        list.SelectedIndexChanged += (_, _) => { maps.Checked=false; remove.Enabled=!working && list.SelectedItem is InstallReceipt { Undone:false }; };
+        panel.Resize += (_, _) => note.MaximumSize=maps.MaximumSize=new Size(Math.Max(100, panel.ClientSize.Width-panel.Padding.Horizontal-10),0);
         Action reload=()=> { list.Items.Clear(); list.Items.AddRange(InstallHistory.ReadAll().Where(x=>!string.IsNullOrEmpty(x.Root)).Cast<object>().ToArray()); }; reload();
         remove.Click+=async delegate {
             var receipt=list.SelectedItem as InstallReceipt; if(receipt==null) return;
@@ -30,13 +36,13 @@ class HistoryDialog : DarkForm {
                 Stable.Closed();
                 if(!DeskUI.Confirm(this, receipt + "\n" + UiText.Pick("Отменить изменения коллекции?", "Undo collection changes?") +
                     (maps.Checked ? UiText.Pick("\nТакже удалить неизменённые папки PoolDesk.", "\nAlso delete unchanged PoolDesk folders.") : ""))) return;
-                remove.Enabled=false; bool delete=maps.Checked;
+                working=true; remove.Enabled=maps.Enabled=list.Enabled=false; bool delete=maps.Checked;
                 var warnings=await Task.Run(()=>InstallHistory.Undo(receipt,delete,AppSettings.Current.BackupCount));
-                DarkForm.ShowMessage(this,UiText.Pick("Записи пула удалены.","Pool entries removed.")+"\n"+string.Join("\n",warnings)); reload();
+                DarkForm.ShowMessage(this,UiText.Pick("Откат завершён.","Undo complete.")+"\n"+string.Join("\n",warnings)); reload();
             } catch(Exception ex) { DarkForm.ShowMessage(this,DeskUI.Problem(ex)); }
-            finally { remove.Enabled=true; }
+            finally { working=false; maps.Enabled=list.Enabled=true; remove.Enabled=list.SelectedItem is InstallReceipt { Undone:false }; }
         };
-        FormClosing += (_, e) => { if (!remove.Enabled) e.Cancel = true; };
+        FormClosing += (_, e) => { if (working) e.Cancel = true; };
         ThemeManager.Apply(this,AppSettings.Current.Theme=="Light");
     }
 }

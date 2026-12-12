@@ -239,7 +239,7 @@ internal static class DeskUI
 
     internal static DataGridView Grid(params string[] headers)
     {
-        var g = new DataGridView
+        var g = new DeskGrid
         {
             Dock = DockStyle.Fill,
             ReadOnly = true,

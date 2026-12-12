@@ -184,7 +184,9 @@ internal sealed class TrainingPage : UserControl
         Add(layout, Row(scope, filter, count));
         var table = DeskUI.Grid(T("Стадия / слот", "Stage / slot"), T("Карта", "Map"), T("Приоритет", "Priority"), "Pick / Ban", T("Попытки", "Attempts"), T("Для тренировки", "Practice focus"), T("Состав", "Lineup"), T("Заметка", "Notes"));
         table.Columns[1].FillWeight = 180; Add(layout, table, true);
-        table.Columns[5].MinimumWidth = 165; table.MinimumSize = new Size(0, 125);
+        int[] minimum = { 126, 142, 110, 92, 96, 165, 85, 88 };
+        for (int i = 0; i < minimum.Length; i++) table.Columns[i].MinimumWidth = minimum[i];
+        table.MinimumSize = new Size(0, 125);
         EmptyState(table, DeskIcon.Practice, () => (T("Список пуст", "Nothing here"), T("Попробуй другой фильтр", "Try another filter")));
         var stats = project.PracticeSummary(mode.SelectedIndex == 1, player?.Id);
         var active = project.Slots.Where(x => !x.Archived).OrderBy(x => x.PriorityRank)

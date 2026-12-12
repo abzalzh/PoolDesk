@@ -16,7 +16,7 @@ class Window : DarkForm {
     readonly Label title = new Label(), status = new Label(), count = new Label(), detailTitle = new Label(), detailMeta = new Label();
     readonly LinkLabel detailLink = new LinkLabel(), notice = new LinkLabel();
     readonly ComboBox stages = new DarkComboBox();
-    readonly DataGridView list = new DataGridView();
+    readonly DataGridView list = new DeskGrid();
     readonly TextBox mapSearch = DeskUI.Input("", 258);
     readonly ComboBox slotFamily = DeskUI.Combo();
     readonly Dictionary<Chart, DataGridViewRow> visibleRows = new();
@@ -129,6 +129,15 @@ class Window : DarkForm {
             if(i>=0) { link.Text=entries[i].Url; open.PerformClick(); }
         };
         source.Controls.Add(link,0,0); open.Margin = new Padding(0,0,10,0); source.Controls.Add(open,1,0); page.Controls.Add(source,0,1);
+        source.Resize += (_, _) => {
+            bool stack = source.Width < open.Width + recent.Width + files.Width + LogicalToDeviceUnits(188);
+            if (stack == (source.GetRow(open) == 1)) return;
+            source.SuspendLayout();
+            source.SetColumnSpan(link, 1);
+            foreach (var button in new[] { open, recent, files }) source.SetRow(button, stack ? 1 : 0);
+            if (stack) source.SetColumnSpan(link, 4);
+            source.ResumeLayout(true);
+        };
         title.Text = L.T("Твой следующий маппул"); title.Font = new Font("Segoe UI Semibold",Design.Heading);
         title.UseMnemonic = detailTitle.UseMnemonic = status.UseMnemonic = false;
         title.AutoSize = false; title.AutoEllipsis = true; title.Dock = DockStyle.Fill;

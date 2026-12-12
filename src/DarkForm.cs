@@ -6,7 +6,7 @@ using System.Windows.Forms;
 class DarkForm : Form {
     internal readonly Panel Body = new Panel { Dock = DockStyle.Fill };
     internal readonly FlowLayoutPanel CaptionActions = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-    readonly Label caption = new Label { UseMnemonic = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10,0,0,0) };
+    readonly Label caption = new Label { UseMnemonic = false, AutoEllipsis = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10,0,0,0) };
     readonly CaptionButton minimize = new CaptionButton(0), maximize = new CaptionButton(1), close = new CaptionButton(2);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);

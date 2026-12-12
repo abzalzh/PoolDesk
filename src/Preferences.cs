@@ -83,7 +83,22 @@ internal class Preferences : DarkForm
         section.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43)); section.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 57));
         tab.Controls.Add(section); var heading = DeskUI.Text(name, 16); Add(section, heading); section.SetColumnSpan(heading, 2);
     }
-    void Field(string caption, Control c) { int row = section.RowStyles.Count; section.RowCount = row + 1; section.RowStyles.Add(new RowStyle(SizeType.AutoSize)); section.Controls.Add(DeskUI.Text(caption), 0, row); c.Dock = DockStyle.Fill; section.Controls.Add(c, 1, row); }
+    void Field(string caption, Control c)
+    {
+        int row = section.RowStyles.Count;
+        section.RowCount = row + 1;
+        section.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        c.Dock = DockStyle.Fill;
+        if (caption.Length == 0)
+        {
+            section.Controls.Add(c, 0, row);
+            section.SetColumnSpan(c, 2);
+            if (c is Button) c.Anchor = AnchorStyles.Right;
+            return;
+        }
+        section.Controls.Add(DeskUI.Text(caption), 0, row);
+        section.Controls.Add(c, 1, row);
+    }
     CheckBox Check(string caption, bool value) { var c = new CheckBox { Text = caption, AutoSize = true, Checked = value }; Field("", c); return c; }
     NumericUpDown Number(string caption, int value, int min, int max) { var c = new NumericUpDown { Maximum = max, Minimum = min, Value = value }; Field(caption, c); return c; }
 }
