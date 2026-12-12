@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <StartupObject>Probe</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/*.cs" />
+    <Compile Include="../*.cs" />
+    <EmbeddedResource Include="../../assets/PoolDesk.ico" LogicalName="PoolDesk.Logo" />
+    <Content Include="../../third_party/rosu_pp_ffi.dll" Link="rosu_pp_ffi.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
