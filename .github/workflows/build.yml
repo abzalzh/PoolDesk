@@ -9,7 +9,9 @@ permissions:
   contents: read
 jobs:
   tests:
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
     runs-on: ${{ matrix.os }}
@@ -29,6 +31,7 @@ jobs:
           name: tests-${{ matrix.os }}
           path: test-run.txt
   build:
+    timeout-minutes: 20
     needs: tests
     runs-on: windows-latest
     steps:

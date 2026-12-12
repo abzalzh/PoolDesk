@@ -32,7 +32,7 @@ partial class TestRunner
                     int preview=0;
                     using var timer=new System.Windows.Forms.Timer {Interval=150};
                     timer.Tick+=(_,_)=>{
-                        var dialog=Application.OpenForms.Cast<Form>().LastOrDefault(f=>f.Visible && f.Modal);
+                        var dialog=Application.OpenForms.Cast<Form>().LastOrDefault(f=>f.Modal);
                         if (dialog==null) return;
                         if (dialog.Text.Contains("Игрок из scores.db")) { dialog.DialogResult=DialogResult.OK; return; }
                         timer.Stop();
@@ -60,7 +60,7 @@ partial class TestRunner
             bool viewed=false;
             using var timer=new System.Windows.Forms.Timer { Interval=180 };
             timer.Tick+=(_,_)=>{
-                var dialog=Application.OpenForms.Cast<Form>().LastOrDefault(f=>f.Visible && f.Modal);
+                var dialog=Application.OpenForms.Cast<Form>().LastOrDefault(f=>f.Modal);
                 if (dialog==null) return;
                 timer.Stop();
                 viewed=Descendants(dialog).OfType<TextBox>().Single().Text==name;
@@ -128,6 +128,9 @@ partial class TestRunner
                 shell.Show(); shell.MinimumSize = Size.Empty; shell.Size = new Size(760,530);
                 shell.Navigate(1); Application.DoEvents();
                 var page = Descendants(shell).OfType<CollectionPage>().Single();
+                int layouts=0;
+                var panel=page.Controls.OfType<TableLayoutPanel>().Single();
+                panel.Layout+=(_,_)=>{ if (++layouts>250) throw new Exception("Continuous layout at compact width"); };
                 string csv = Path.Combine(root, "同じ & Кириллица.csv");
                 File.WriteAllText(csv, "beatmapId,beatmapsetId,title,difficulty,stars,checksum\n" +
                     $"11,7,秋 & Зима,Hard,3.0,{Chart(11).Checksum}\n11,7,Лето & 星,Hard,4.0,{Chart(12).Checksum}");
@@ -142,6 +145,17 @@ partial class TestRunner
                 search.Clear(); Application.DoEvents();
                 Check(g.RowCount==2 && g.Rows[1].Cells[0].Value.ToString()=="☐", "different revision selected");
                 Check(g.Height>=70, "collapsed compact grid");
+                foreach (int extra in new[] {0, 1, SystemInformation.VerticalScrollBarWidth-1, SystemInformation.VerticalScrollBarWidth+1})
+                {
+                    layouts=0;
+                    shell.Width=page.LogicalToDeviceUnits(750)+shell.Width-page.Width+extra;
+                    Application.DoEvents();
+                    int settled=layouts;
+                    Application.DoEvents();
+                    Check(layouts-settled<5 && g.Height>=70,"unstable scrollbar boundary");
+                }
+                shell.Width=760;
+                Application.DoEvents();
                 g.CurrentCell=g.Rows[0].Cells[0];
                 var opening = typeof(ToolStripDropDown).GetMethod("OnOpening",BindingFlags.Instance|BindingFlags.NonPublic);
                 opening.Invoke(g.ContextMenuStrip, new object[]{new System.ComponentModel.CancelEventArgs()});

@@ -108,7 +108,9 @@ internal sealed class CollectionPage : UserControl
         link.DragDrop += (s, e) => link.Text = e.Data.GetData(DataFormats.Text) as string ?? "";
         FitGridPage(page, grid, true);
         Resize += (_, _) => {
-            bool compact = ClientSize.Width < LogicalToDeviceUnits(750);
+            // ClientSize changes as the scrollbar appears. Using it here could switch
+            // the filter row between one and two lines indefinitely at 760 px.
+            bool compact = Width - SystemInformation.VerticalScrollBarWidth < LogicalToDeviceUnits(750);
             search.Width = compact ? 148 : 264;
             target.Width = compact ? 155 : 240;
         };

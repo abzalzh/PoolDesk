@@ -202,7 +202,7 @@ internal static class DeskUI
             {
                 queued = false;
                 if (page.IsDisposed || !page.Visible) return;
-                if (heading != null) heading.Visible = parent.ClientSize.Height > page.LogicalToDeviceUnits(420);
+                if (heading != null) heading.Visible = parent.Height > page.LogicalToDeviceUnits(420);
                 int row = page.GetRow(table);
                 int[] rows = page.GetRowHeights();
                 if (row < 0 || row >= rows.Length) return;
