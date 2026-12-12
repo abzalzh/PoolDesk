@@ -133,7 +133,7 @@ static class InstallHistory {
                     if(!Directory.Exists(folder.Path)) continue;
                     if(folder.Hashes.Any(needed.Contains)) { warnings.Add("Shared maps kept: "+folder.Path); continue; }
                     VerifyOwned(folder,receipt.Songs); assertClosed(); Directory.Delete(folder.Path,true);
-                } catch(Exception ex) { warnings.Add(ex.Message); }
+                } catch(Exception ex) { warnings.Add(DeskUI.Problem(ex)); }
             }
         }
         return warnings;

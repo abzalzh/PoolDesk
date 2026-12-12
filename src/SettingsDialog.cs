@@ -9,7 +9,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 
 static class UiText {
-    internal static string Pick(string ru,string en) { return L.English?en:ru; }
+    internal static string Pick(string ru,string en) => DeskUI.T(ru, en);
     internal static string State(string state) { if(L.English) return state; return state switch { "Queued"=>"В очереди", "Completed"=>"Завершено", "Partial"=>"Частично", "Cancelled"=>"Отменено", "Interrupted"=>"Прервано", "Removed"=>"Удалено", "Running"=>"В процессе", _=>state }; }
 }
 class SettingsDialog : Preferences { }
@@ -19,6 +19,7 @@ class HistoryDialog : DarkForm {
         var panel=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(20)};
         panel.RowStyles.Add(new RowStyle(SizeType.Percent,100)); for(int i=1;i<4;i++) panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); Body.Controls.Add(panel);
         var list=new ListBox{Dock=DockStyle.Fill,BackColor=Window.Surface,ForeColor=Window.Ink,HorizontalScrollbar=true}; panel.Controls.Add(list);
+        DeskUI.StyleList(list);
         var note=new Label{AutoSize=true,ForeColor=Window.Muted,Text=UiText.Pick("Удаляются только добавленные этой установкой записи. Изменённые и общие карты сохраняются.","Only entries added by this installation are removed. Changed and shared maps are kept."),Margin=new Padding(0,12,0,8)}; panel.Controls.Add(note);
         var maps=new CheckBox{Text=UiText.Pick("Также удалить неизменённые карты, созданные PoolDesk","Also delete unchanged maps created by PoolDesk"),AutoSize=true,ForeColor=Window.Ink}; panel.Controls.Add(maps);
         var remove=new Button{Text=UiText.Pick("Удалить этот пул","Remove this pool"),Height=40,Dock=DockStyle.Fill,BackColor=Window.Pink,FlatStyle=FlatStyle.Flat}; panel.Controls.Add(remove);
@@ -27,13 +28,15 @@ class HistoryDialog : DarkForm {
             var receipt=list.SelectedItem as InstallReceipt; if(receipt==null) return;
             try {
                 Stable.Closed();
-                if(MessageBox.Show(this,UiText.Pick("Удалить добавления этой установки?","Remove this installation's additions?"),"PoolDesk",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) return;
+                if(!DeskUI.Confirm(this, receipt + "\n" + UiText.Pick("Отменить изменения коллекции?", "Undo collection changes?") +
+                    (maps.Checked ? UiText.Pick("\nТакже удалить неизменённые папки PoolDesk.", "\nAlso delete unchanged PoolDesk folders.") : ""))) return;
                 remove.Enabled=false; bool delete=maps.Checked;
                 var warnings=await Task.Run(()=>InstallHistory.Undo(receipt,delete,AppSettings.Current.BackupCount));
                 DarkForm.ShowMessage(this,UiText.Pick("Записи пула удалены.","Pool entries removed.")+"\n"+string.Join("\n",warnings)); reload();
-            } catch(Exception ex) { DarkForm.ShowMessage(this,ex.Message); }
+            } catch(Exception ex) { DarkForm.ShowMessage(this,DeskUI.Problem(ex)); }
             finally { remove.Enabled=true; }
         };
+        FormClosing += (_, e) => { if (!remove.Enabled) e.Cancel = true; };
         ThemeManager.Apply(this,AppSettings.Current.Theme=="Light");
     }
 }

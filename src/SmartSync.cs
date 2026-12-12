@@ -125,6 +125,7 @@ internal sealed class SyncDialog : DarkForm
         bool additions = changes.Any(c => c.Next != null);
         apply.Enabled = additions; remove.CheckedChanged += (_, _) => apply.Enabled = additions || remove.Checked;
         Add(page, Row(apply, cancel)); CancelButton = cancel;
+        FitGridPage(page, grid);
     }
 }
 

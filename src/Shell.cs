@@ -24,7 +24,7 @@ internal sealed class Shell : DarkForm
     readonly HomePage home;
     int current;
     int expandedWidth;
-    readonly System.Windows.Forms.Timer slide = new() { Interval = 16 };
+    readonly System.Windows.Forms.Timer slide = new() { Interval = Design.SlideFrame };
     string[] Names() => new[] { T("Главная", "Home"), T("Скачать коллекцию", "Download collection"), T("Турнирные пулы", "Tournament pools"), T("Менеджер коллекций", "Collection manager"), T("Тренировки", "Training sheets"), T("Загрузки", "Downloads"), T("Настройки", "Settings") };
     internal Shell()
     {
@@ -80,7 +80,7 @@ internal sealed class Shell : DarkForm
             else if (practice?.HasUnsaved == true)
                 e.Cancel = !Confirm(this, T("В тренировочных проектах есть несохранённые правки. Закрыть и потерять их?", "Practice projects contain unsaved edits. Close and discard them?"));
         };
-        FormClosed += (s, e) => { Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
+        FormClosed += (s, e) => { MapActions.Stop(); Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); scrim.Image?.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
         Jobs.Changed += JobChanged; Navigate(0); ThemeManager.Apply(this);
         Shown += async (s, e) => {
             var area = Screen.FromControl(this).WorkingArea;
@@ -110,9 +110,55 @@ internal sealed class Shell : DarkForm
     }
     void OpenSettings(bool gameTab)
     {
+        if (Jobs.Busy || tournament.Working || screens[1] is CollectionPage { Working: true } || screens[3] is ManagerPage { Working: true } || screens[4] is TrainingPage { Working: true })
+        {
+            ShowMessage(this, T("Дождись окончания операции перед изменением настроек.", "Wait for the current operation before changing settings."));
+            return;
+        }
         using var settings = new SettingsDialog();
         if (gameTab) settings.SelectGameTab();
-        settings.ShowDialog(this); ApplyTheme(); _ = RefreshGameStatus();
+        bool previous = L.English;
+        string root = AppSettings.Current.OsuFolder;
+        if (settings.ShowDialog(this) != DialogResult.OK) return;
+        if (previous != L.English) ApplyLanguage();
+        if (root != AppSettings.Current.OsuFolder)
+        {
+            tournament.ResetLibrary();
+            (screens[1] as CollectionPage)?.ResetLibrary();
+            (screens[3] as ManagerPage)?.ResetLibrary();
+        }
+        ApplyTheme(); _ = RefreshGameStatus();
+    }
+    internal void ApplyLanguage()
+    {
+        SuspendLayout();
+        try
+        {
+            TranslateControls(this);
+            RefreshChromeLanguage();
+            var names = Names();
+            section.Text = " / " + names[current];
+            center.Text = names[5] + (Jobs.Busy ? "  ●" : "");
+            tooltips.SetToolTip(menu, T("Меню (F10)", "Navigation (F10)"));
+            for (int i = 0; i < names.Length; i++)
+            {
+                shortcuts[i].Text = shortcuts[i].AccessibleName = shortcuts[i].AccessibleDescription = nav[i].Text = names[i];
+                tooltips.SetToolTip(shortcuts[i], names[i]);
+            }
+            tournament.ApplyLanguage();
+            (screens[1] as CollectionPage)?.ApplyLanguage();
+            (screens[3] as ManagerPage)?.ApplyLanguage();
+            (screens[4] as TrainingPage)?.ApplyLanguage();
+            (screens[5] as DownloadsPage)?.ApplyLanguage();
+            home.ApplyLanguage();
+            _ = RefreshGameStatus();
+        }
+        finally { ResumeLayout(true); }
+    }
+    internal void AddToPractice(string stage, Chart map)
+    {
+        Navigate(4);
+        ((TrainingPage)screens[4]).AddChart(stage, map);
     }
     internal void Navigate(int i)
     {
@@ -129,13 +175,14 @@ internal sealed class Shell : DarkForm
     void ChooseTheme()
     {
         int n = Choice.Pick(this, T("Тема оформления", "Appearance"), ThemeLabels(), Array.IndexOf(Palette.Themes, AppSettings.Current.Theme));
-        if (n < 0) return; AppSettings.Current.Theme = Palette.Themes[n]; AppSettings.Current.Save(); ApplyTheme();
+        if (n < 0) return; var next = AppSettings.Current.Copy(); next.Theme = Palette.Themes[n]; next.Apply(); ApplyTheme();
     }
     internal static string[] ThemeLabels() => new[] { T("Как в Windows", "System default"), T("Тёмная", "Dark"), T("Светлая", "Light"), T("Фиолетовая", "Purple") };
     void ApplyTheme() { ThemeManager.Apply(this); home.RefreshMotion(); Invalidate(true); }
     int lastJobRevision = -1;
     void JobChanged() {
-        if (IsDisposed || lastJobRevision == Jobs.Revision) return;
+        if (IsDisposed) return;
+        if (lastJobRevision == Jobs.Revision) { if (home.Visible) home.RefreshJob(); return; }
         lastJobRevision = Jobs.Revision; center.Text = Jobs.Busy ? Names()[5] + "  ●" : Names()[5];
         if (home.Visible) _ = home.RefreshRecent();
     }
@@ -177,11 +224,12 @@ internal sealed class Startup : ApplicationContext
         splash = new Form { Text = "PoolDesk", FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterScreen, ClientSize = new Size(360, 176), BackColor = Palette.Dark.Canvas };
         var mark = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.CenterImage, Image = BuildInfo.Logo(64) };
         var status = new Label { Dock = DockStyle.Bottom, Height = 52, Text = "PoolDesk", TextAlign = ContentAlignment.MiddleCenter, ForeColor = Palette.Dark.Text, Font = new Font("Segoe UI Semibold", 13) };
+        splash.Disposed += (_, _) => mark.Image?.Dispose();
         splash.Controls.Add(mark); splash.Controls.Add(status);
         splash.Shown += async (s, e) =>
         {
             try { await Task.Run(() => { AppSettings.Load(); L.Load(); }); var shell = new Shell(); MainForm = shell; shell.Show(); splash.Close(); }
-            catch (Exception ex) { CrashLog.Write(ex); MessageBox.Show(ex.Message, "PoolDesk"); splash.Close(); ExitThread(); }
+            catch (Exception ex) { MessageBox.Show(Problem(ex), "PoolDesk"); splash.Close(); ExitThread(); }
         };
         splash.Show();
     }

@@ -38,17 +38,19 @@ class InstallEngine {
             foreach(var missing in maps.Where(x=>!x.Available)) { receipt.Failed++; receipt.Errors.Add(missing.Slot+" · "+missing.Url); log("UNRESOLVED "+missing.Slot+" "+missing.Url); }
             var perSet=new System.Collections.Concurrent.ConcurrentDictionary<int,Tuple<long,long,string>>(); object progressGate=new object();
             var started = control.ActiveMilliseconds;
-            long received=0, expected=0, transferred=0, lastReport=0; int lastDone=-1;
+            long received=0, expected=0, transferred=0, lastReport=0; int lastDone=-1, knownTotals=0;
             Action<int,long,long,string> report=(id,bytes,total,message)=> {
                 lock(progressGate) {
                     perSet.TryGetValue(id,out var previous);
+                    if (previous?.Item2 > 0) knownTotals--;
+                    if (total > 0) knownTotals++;
                     received+=bytes-(previous?.Item1??0);expected+=total-(previous?.Item2??0);
                     if (previous != null && bytes > previous.Item1) transferred += bytes - previous.Item1;
                     perSet[id]=Tuple.Create(bytes,total,message);
                     long now=Environment.TickCount64;
                     if(now-lastReport<120 && lastDone==done)return;
                     lastReport=now;lastDone=done;
-                    progress?.Report(new TransferProgress{Done=done,Total=groups.Count,Bytes=received,Expected=perSet.Count == groups.Count && perSet.Values.All(v => v.Item2 > 0) ? expected : 0,
+                    progress?.Report(new TransferProgress{Done=done,Total=groups.Count,Bytes=received,Expected=knownTotals == groups.Count ? expected : 0,
                         Transferred=transferred, Seconds=(control.ActiveMilliseconds-started)/1000d,Message=message});
                 }
             };
@@ -111,7 +113,7 @@ class InstallEngine {
                             lock(receipt) { receipt.Hashes.AddRange(hashes); receipt.Completed++; receipt.Save(); }
                             log("OK expected-checksums="+missing.Count(m=>!string.IsNullOrEmpty(m.Checksum))+"/"+missing.Count+" set="+group.Key+" maps="+string.Join(",",missing.Select(m=>m.Id)));
                         } catch(OperationCanceledException) when(token.IsCancellationRequested) { throw; }
-                        catch(Exception ex) { lock(receipt) { receipt.Failed++; receipt.FailedSets.Add(group.Key); receipt.Errors.Add(string.Join("; ",group.Select(m=>m.Slot+" · "+m.Url))+"\n"+ex.Message); receipt.Save(); } log("ERROR set="+group.Key+" "+ex); foreach(var map in group) log(map.Slot+" "+map.Url); }
+                        catch(Exception ex) { lock(receipt) { receipt.Failed++; receipt.FailedSets.Add(group.Key); receipt.Errors.Add(string.Join("; ",group.Select(m=>m.Slot+" · "+m.Url))+"\n"+DeskUI.Problem(ex)); receipt.Save(); } log("ERROR set="+group.Key+" "+ex); foreach(var map in group) log(map.Slot+" "+map.Url); }
                         finally { Interlocked.Increment(ref done); report(group.Key,perSet.TryGetValue(group.Key,out var value)?value.Item1:0,value?.Item2??0,UiText.Pick("Обработано ","Processed ")+done+"/"+groups.Count); workers.Release(); }
                     }));
                     token.ThrowIfCancellationRequested();

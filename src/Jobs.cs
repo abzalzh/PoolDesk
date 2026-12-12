@@ -109,7 +109,7 @@ internal static class Jobs
             return receipt;
         }
         catch (OperationCanceledException) { plan.State = "Cancelled"; plan.Message = T("Операция отменена до установки.", "Cancelled before installation."); throw; }
-        catch (Exception ex) { plan.State = "Interrupted"; plan.Message = ex.Message; throw; }
+        catch (Exception ex) { plan.State = "Interrupted"; plan.Message = Problem(ex); throw; }
         finally
         {
             try { await Task.Run(plan.Save); }
@@ -133,7 +133,7 @@ internal sealed class DownloadsPage : UserControl
     {
         Dock = DockStyle.Fill;
         var page = Page(); Controls.Add(page);
-        Add(page, DeskUI.Text(T("Загрузки", "Downloads"), 23));
+        Add(page, DeskUI.Text(T("Загрузки", "Downloads"), Design.Heading));
         StyleList(list); Add(page, list, true); Add(page, details);
         pause = Button(T("Пауза / продолжить", "Pause / resume"), Jobs.Pause);
         cancel = Button(T("Отменить задание", "Cancel job"), () => Jobs.Cancel(Selected?.Id));
@@ -151,10 +151,12 @@ internal sealed class DownloadsPage : UserControl
             DarkForm.ShowMessage(FindForm(), description);
         });
         Add(page, Row(pause, cancel, retry, undo, info)); list.SelectedIndexChanged += (s, e) => UpdateState();
+        FitGridPage(page, list, true);
         VisibleChanged += (s, e) => { if (Visible) RefreshList(); };
         Jobs.Changed += Changed; Disposed += (s, e) => Jobs.Changed -= Changed;
         RefreshList();
     }
+    internal void ApplyLanguage() { list.Refresh(); UpdateState(); }
     void Changed() { if (!Visible) return; if (lastRevision != Jobs.Revision) RefreshList(); else UpdateState(); }
     int generation;
     internal void SelectJob(string id) { if (id != null) RefreshList(id); }
@@ -162,7 +164,7 @@ internal sealed class DownloadsPage : UserControl
     {
         int request = ++generation; string id = preferredId ?? Selected?.Id; lastRevision = Jobs.Revision;
         List<BatchPlan> history;
-        try { history = await Task.Run(() => Jobs.Read()); } catch (Exception ex) { if (!IsDisposed) details.Text = ex.Message; return; }
+        try { history = await Task.Run(() => Jobs.Read()); } catch (Exception ex) { if (!IsDisposed) details.Text = Problem(ex); return; }
         if (IsDisposed || request != generation) return;
         list.Items.Clear(); foreach (var plan in history) list.Items.Add(plan);
         int i = list.Items.Cast<BatchPlan>().ToList().FindIndex(p => p.Id == id);

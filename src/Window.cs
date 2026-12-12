@@ -37,6 +37,7 @@ class Window : DarkForm {
     LocalInventory library;
     CancellationTokenSource indexing;
     MapMatch Match(Chart map) => library?.Match(map) ?? LocalInventory.Resolve(map, null);
+    internal void ResetLibrary() { RefreshPresence(); _ = CheckLocalMaps(); }
     async Task CheckLocalMaps()
     {
         indexing?.Cancel();
@@ -44,6 +45,7 @@ class Window : DarkForm {
         var root = AppSettings.Current.OsuFolder;
         sync.Text = "Smart Sync";
         library = null;
+        RefreshPresence();
         if (source == null || !OsuLocator.Valid(root) || IsDisposed) return;
         using var request = new CancellationTokenSource();
         indexing = request;
@@ -86,7 +88,7 @@ class Window : DarkForm {
     FlowLayoutPanel Row() { return new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = Padding.Empty }; }
     void StyleInput(TextBox t) { t.BackColor = Surface; t.ForeColor = Ink; t.BorderStyle = BorderStyle.FixedSingle; t.Margin = new Padding(0,8,12,8); }
     static Label LabelOf(string text, Color color, float size) {
-        return new Label { Text = text, ForeColor = color, AutoSize = true, Font = new Font("Segoe UI Variable Text",size), Margin = Padding.Empty };
+        return new Label { UseMnemonic = false, Text = text, ForeColor = color, AutoSize = true, Font = new Font("Segoe UI Variable Text",size), Margin = Padding.Empty };
     }
     public Window() {
         Text = "PoolDesk "+BuildInfo.Version+" · osu!stable"; AutoScaleDimensions = new SizeF(96,96); AutoScaleMode = AutoScaleMode.Dpi;
@@ -101,7 +103,7 @@ class Window : DarkForm {
         };
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
-        var page = new TableLayoutPanel { Dock = DockStyle.Top, Padding = new Padding(20,12,20,14), ColumnCount = 1, RowCount = 10 };
+        var page = new TableLayoutPanel { Dock = DockStyle.Top, Padding = new Padding(Design.Inset,10,Design.Inset,14), ColumnCount = 1, RowCount = 10 };
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); viewport.Controls.Add(page); Body.Controls.Add(viewport);
         for(int i=0;i<10;i++) page.RowStyles.Add(i == 5 ? new RowStyle(SizeType.Percent,100) : new RowStyle(SizeType.AutoSize));
         brand = Row(); brand.Margin = new Padding(0,0,0,12);
@@ -127,10 +129,12 @@ class Window : DarkForm {
             if(i>=0) { link.Text=entries[i].Url; open.PerformClick(); }
         };
         source.Controls.Add(link,0,0); open.Margin = new Padding(0,0,10,0); source.Controls.Add(open,1,0); page.Controls.Add(source,0,1);
-        title.Text = L.T("Твой следующий маппул"); title.Font = new Font("Segoe UI Semibold",24);
+        title.Text = L.T("Твой следующий маппул"); title.Font = new Font("Segoe UI Semibold",Design.Heading);
         title.UseMnemonic = detailTitle.UseMnemonic = status.UseMnemonic = false;
-        title.AutoSize = true; title.Margin = new Padding(0,8,0,8); title.MaximumSize = new Size(1000,0); page.Controls.Add(title,0,2);
-        toolbar = Row(); toolbar.Margin = new Padding(0,0,0,12);
+        title.AutoSize = false; title.AutoEllipsis = true; title.Dock = DockStyle.Fill;
+        title.Margin = new Padding(0,4,0,6); page.RowStyles[2] = new RowStyle(SizeType.Absolute, title.Font.Height + 16);
+        page.Controls.Add(title,0,2);
+        toolbar = Row(); toolbar.Margin = new Padding(0,0,0,5);
         stages.DropDownStyle = ComboBoxStyle.DropDownList; stages.Width = 230; stages.FlatStyle = FlatStyle.Flat;
         stages.BackColor = Surface; stages.ForeColor = Ink; stages.AccessibleName = L.T("Стадия турнира");
         stages.DrawMode = DrawMode.OwnerDrawFixed;
@@ -182,11 +186,13 @@ class Window : DarkForm {
         DeskUI.OnSearch(mapSearch, () => (stages.SelectedItem as Stage)?.Maps.Count ?? 0, RefreshMapRows);
         slotFamily.SelectedIndexChanged += (s,e) => { if (!changingStage) RefreshMapRows(); };
         SetupGrid();
+        MapActions.Attach(list, i => list.Rows[i].Tag as Chart, Match, () => stages.SelectedItem?.ToString() ?? "",
+            (map, name) => Transfer(true, selectedCollectionName: name, selection: new List<Chart> { map }), () => busy);
         DeskUI.EmptyState(list, DeskIcon.Tournament, () => pool == null
             ? (UiText.Pick("Открой турнир", "Open a tournament"), UiText.Pick("Вставь ссылку osu!Collector или перетащи сюда JSON / CSV", "Paste an osu!Collector URL or drop a JSON / CSV file here"))
             : (UiText.Pick("Нет подходящих карт", "No matching maps"), UiText.Pick("Измени запрос или выбери другую группу слотов", "Change the search or choose a different slot group")));
         list.MinimumSize = new Size(0, 126); list.ScrollBars=ScrollBars.Both; page.Controls.Add(list,0,5);
-        detail = ThemeManager.Mark(new TableLayoutPanel { Dock = DockStyle.Top, Height = 92, ColumnCount = 2, RowCount = 2,
+        detail = ThemeManager.Mark(new TableLayoutPanel { Dock = DockStyle.Top, Height = 82, ColumnCount = 2, RowCount = 2,
             Padding = new Padding(12,4,8,4), Margin = new Padding(0,6,0,4) }, Tone.Surface);
         detail.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); detail.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         detail.RowStyles.Add(new RowStyle(SizeType.Percent,52)); detail.RowStyles.Add(new RowStyle(SizeType.Percent,48));
@@ -205,7 +211,11 @@ class Window : DarkForm {
         bar.Visible = false; bar.Dock = DockStyle.Fill; bar.Height = 5; bar.Margin = new Padding(0,0,0,10); page.Controls.Add(bar,0,8);
         status.Text = UiText.Pick("Турниры · osu!Collector, JSON, CSV", "Tournaments · osu!Collector, JSON, CSV");
         status.Dock = DockStyle.Fill; status.AutoSize = true; status.ForeColor = Muted; status.Margin = Padding.Empty; page.Controls.Add(status,0,9);
-        page.Resize += delegate { title.MaximumSize = new Size(Math.Max(100,page.ClientSize.Width-page.Padding.Horizontal),0); };
+        viewport.Resize += (_, _) => {
+            bool compact = viewport.Width < LogicalToDeviceUnits(830);
+            mapSearch.Width = compact ? 180 : 258;
+            stagePicker.MaximumSize = new Size(compact ? 165 : Math.Max(230,viewport.Width/3), 0);
+        };
         open.Click += async delegate { await Run(async delegate {
             if(!TopLevel && (!Uri.TryCreate(link.Text.Trim(),UriKind.Absolute,out var u)||!u.AbsolutePath.StartsWith("/tournaments/")))
                 throw new IOException(UiText.Pick("Вставь ссылку на турнир osu!Collector.","Paste an osu!Collector tournament URL."));
@@ -285,7 +295,7 @@ class Window : DarkForm {
         string[] headers={"Слот","Исполнитель / трек","Сложность","★ с модами"};
         for(int i=0;i<headers.Length;i++) list.Columns[i].HeaderText=L.T(headers[i]);
         if(pool==null) title.Text=L.T("Твой следующий маппул");
-        else UpdateNotice();
+        else { title.Text = pool.Name; UpdateNotice(); }
         var stage=stages.SelectedItem as Stage;
         if(stage!=null) UpdateMapCount(stage);
         foreach(DataGridViewRow row in list.Rows) {
@@ -294,7 +304,7 @@ class Window : DarkForm {
             if(!map.Available) { row.Cells[1].Value=L.Translate(map.Song); row.Cells[2].Value=L.T("Карта не найдена"); }
         }
         list.Columns[4].HeaderText = UiText.Pick("В Songs", "In Songs");
-        stages.Invalidate(); RefreshPresence();
+        stages.Invalidate(); RefreshPresence(); ShowDetails();
         status.Text=pool==null ? UiText.Pick("Турниры · osu!Collector, JSON, CSV", "Tournaments · osu!Collector, JSON, CSV") : L.T("Выбери стадию. Нажми на карту, чтобы посмотреть параметры.");
         ResumeLayout(true); ThemeManager.Apply(this,AppSettings.Current.Theme=="Light");
     }
@@ -310,7 +320,7 @@ class Window : DarkForm {
                 case 4: var url=await SupportTools.CheckUpdate(); if(url!=null) OpenUrl(url); else DarkForm.ShowMessage(this,UiText.Pick("Установлена актуальная версия.","You are up to date.")); break;
                 case 5: Directory.CreateDirectory(CrashLog.Folder); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(CrashLog.Folder){UseShellExecute=true}); break;
             }
-        } catch(Exception ex) { CrashLog.Write(ex); DarkForm.ShowMessage(this,ex.Message); }
+        } catch(Exception ex) { DarkForm.ShowMessage(this,DeskUI.Problem(ex)); }
     }
     void SetupGrid() {
         list.Dock = DockStyle.Fill; list.Margin = Padding.Empty; list.BackgroundColor = Surface; list.BorderStyle = BorderStyle.None;
@@ -320,13 +330,13 @@ class Window : DarkForm {
         list.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal; list.GridColor = Line;
         list.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None; list.ColumnHeadersHeight = 42; list.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         list.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle { BackColor = Color.FromArgb(31,37,50), ForeColor = Muted,
-            Font = new Font("Segoe UI Semibold",9), Padding = new Padding(12,0,0,0), SelectionBackColor = Surface };
+            Font = new Font("Segoe UI Semibold",9), Padding = new Padding(8,0,0,0), SelectionBackColor = Surface };
         list.DefaultCellStyle = new DataGridViewCellStyle { BackColor = Surface, ForeColor = Ink, SelectionBackColor = Color.FromArgb(53,48,78),
-            SelectionForeColor = Ink, Padding = new Padding(12,0,6,0), Font = new Font("Segoe UI Variable Text",10) };
-        list.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(28,33,45); list.RowTemplate.Height = 44;
+            SelectionForeColor = Ink, Padding = new Padding(8,0,4,0), Font = new Font("Segoe UI Variable Text",10) };
+        list.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(28,33,45); list.RowTemplate.Height = Design.RowHeight;
         string[] names = {L.T("Слот"),L.T("Исполнитель / трек"),L.T("Сложность"),L.T("★ с модами"), "Songs"}; int[] weights = {9,36,21,18,16};
         for(int i=0;i<names.Length;i++) list.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = names[i], FillWeight = weights[i],
-            MinimumWidth = i == 1 ? 180 : i == 3 ? 125 : i == 4 ? 120 : 78, SortMode = DataGridViewColumnSortMode.NotSortable });
+            MinimumWidth = i == 1 ? 140 : i == 3 ? 126 : i == 4 ? 150 : i == 2 ? 119 : 72, SortMode = DataGridViewColumnSortMode.NotSortable });
         list.Columns[3].DefaultCellStyle.ForeColor = Pink;
         list.CellFormatting += (s, e) => {
             if (e.RowIndex < 0 || list.Rows[e.RowIndex].Tag is not Chart map) return;
@@ -392,6 +402,7 @@ class Window : DarkForm {
             row.CreateCells(list, map.Slot, map.Available ? map.Song : L.Translate(map.Song), map.Available ? map.Difficulty : L.T("Карта не найдена"), map.StarText, Match(map).Caption);
             rows.Add(row);
             visibleRows[map] = row;
+            row.Cells[1].ToolTipText = map.Song + " [" + map.Difficulty + "] · " + map.Creator;
             row.Cells[3].ToolTipText = map.RatingDetails;
             if(!map.Available) row.Cells[1].ToolTipText = map.Url;
         }
@@ -424,7 +435,7 @@ class Window : DarkForm {
                 if(list.CurrentRow != null && list.CurrentRow.Tag == map) ShowDetails();
             });
         } catch(OperationCanceledException) { }
-        catch(Exception e) { if(!IsDisposed && !request.IsCancellationRequested) status.Text = L.T("Расчёт звёзд: ") + e.Message; }
+        catch(Exception e) { if(!IsDisposed && !request.IsCancellationRequested) status.Text = L.T("Расчёт звёзд: ") + DeskUI.Problem(e); }
         finally { if(ratingCancel == request) ratingCancel = null; request.Dispose(); }
 
     }
@@ -447,7 +458,7 @@ class Window : DarkForm {
     void OpenUrl(string url) {
         if(!Privacy.AllowedLink(url))return;
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch(Exception e) { status.Text = L.T("Не удалось открыть браузер: ") + e.Message; }
+        catch(Exception e) { status.Text = L.T("Не удалось открыть браузер: ") + DeskUI.Problem(e); }
     }
     internal List<Chart> ListedMaps(bool selectedOnly) => list.Rows.Cast<DataGridViewRow>()
         .Where(row => !selectedOnly || row.Selected).Select(row => row.Tag).OfType<Chart>().ToList();
@@ -505,14 +516,15 @@ class Window : DarkForm {
         catch(OperationCanceledException) { status.Text=UiText.Pick("Операция отменена.","Operation cancelled."); }
         catch(Exception e) {
             if(pool == null) title.Text = L.T("Твой следующий маппул");
-            status.Text = L.T("Операция прервана. ") + e.Message.Split('\n')[0];
-            NoticeSound.Play(true); DarkForm.ShowMessage(this,e.Message);
+            string problem = DeskUI.Problem(e);
+            status.Text = L.T("Операция прервана. ") + problem.Split('\n')[0];
+            NoticeSound.Play(true); DarkForm.ShowMessage(this,problem);
         } finally { busy = false; Toggle(); }
     }
     async Task Transfer(bool install,string selectedSlot=null,string selectedCollectionName=null,List<Chart> selection=null,bool wholePool=false) {
         await Run(async delegate {
             var stage=selectedSlot == null ? stages.SelectedItem as Stage : pool?.SelectSlot(selectedSlot); if(stage==null) return;
-            var settings=AppSettings.Current;
+            var settings=AppSettings.Current.Copy();
             string name=collection.Text.Trim(); bool merge=install&&(create.Checked||selectedCollectionName!=null);
             if(selectedCollectionName!=null) name=(selectedCollectionName ?? "").Trim();
             if(merge&&name.Length==0) throw new IOException(L.T("Введи название коллекции."));
@@ -527,7 +539,7 @@ class Window : DarkForm {
                 else using(var picker=new FolderBrowserDialog{Description=L.T("Выбери папку osu!stable с файлом osu!.exe"),SelectedPath=found.FirstOrDefault()??""}) {
                     if(picker.ShowDialog(this)!=DialogResult.OK) return; root=picker.SelectedPath;
                 }
-                Stable.Songs(root); settings.OsuFolder=root; settings.Save(); destination=AppPaths.Cache;
+                Stable.Songs(root); settings.OsuFolder=root; settings.Apply(); destination=AppPaths.Cache;
             } else using(var picker=new FolderBrowserDialog{Description=L.T("Куда скачать все карты?")}) {
                 if(picker.ShowDialog(this)!=DialogResult.OK) return; destination=picker.SelectedPath;
             }
@@ -597,7 +609,7 @@ class Window : DarkForm {
     }
     [STAThread] static void Main() {
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-        Application.ThreadException+=(s,e)=>{ CrashLog.Write(e.Exception); DarkForm.ShowMessage(null,e.Exception.Message); };
+        Application.ThreadException+=(s,e)=> DarkForm.ShowMessage(null,DeskUI.Problem(e.Exception));
         AppDomain.CurrentDomain.UnhandledException+=(s,e)=>CrashLog.Write(e.ExceptionObject as Exception??new Exception(e.ExceptionObject?.ToString()));
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 

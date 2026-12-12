@@ -70,10 +70,17 @@ class LocalInventory {
     }
 
     internal static string Md5(byte[] data) { return Convert.ToHexString(MD5.HashData(data)).ToLowerInvariant(); }
-    internal static int Id(byte[] data) { var match=Regex.Match(Encoding.UTF8.GetString(data),@"(?m)^BeatmapID\s*:\s*(\d+)\s*$"); int id; return int.TryParse(match.Groups[1].Value,out id)?id:0; }
+    internal static int Id(byte[] data)
+    {
+        string text = Encoding.UTF8.GetString(data);
+        if (!text.AsSpan().TrimStart('\uFEFF').TrimStart().StartsWith("osu file format v", StringComparison.OrdinalIgnoreCase)
+            || !text.Contains("[HitObjects]", StringComparison.OrdinalIgnoreCase)) return 0;
+        var match = Regex.Match(text, @"(?m)^BeatmapID\s*:\s*(\d+)\s*$");
+        return int.TryParse(match.Groups[1].Value, out int id) ? id : 0;
+    }
     internal static LocalInventory Scan(string songs,CancellationToken token,Action<string> log) {
         var inventory=new LocalInventory(); if(!Directory.Exists(songs)) return inventory;
-        string cache=Path.Combine(AppPaths.Root,"index-"+Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(songs).ToUpperInvariant()))).Substring(0,12)+".json");
+        string cache=Path.Combine(AppPaths.Root,"index-v2-"+Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(songs).ToUpperInvariant()))).Substring(0,12)+".json");
         List<LocalMap> saved; try { saved=AppPaths.Load<List<LocalMap>>(cache); } catch { saved=new List<LocalMap>(); }
         var byPath=saved.Where(x => x?.Path != null && x.Hash?.Length == 32 && x.Id > 0).GroupBy(x=>x.Path,StringComparer.OrdinalIgnoreCase).ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
         var options=new EnumerationOptions { RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint };

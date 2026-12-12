@@ -18,6 +18,7 @@ class Chart {
     public int Id, Set;
     internal (int Set, int Id, string Hash) Key => (Set, Id, (Checksum ?? "").ToLowerInvariant());
     public string Slot, Song, Difficulty;
+    public long? DownloadBytes;
     public double? Stars, CS, AR, OD, HP, BPM, Length;
     public string Creator, Mode, Status, Checksum;
     public double? BaseStars, ModStars;
@@ -170,9 +171,8 @@ class Pool {
                 using(var bytes = new MemoryStream()) {
                     InputPolicy.CopyEntry(file, bytes);
                     byte[] raw = bytes.ToArray();
-                    var match = Regex.Match(Encoding.UTF8.GetString(raw),@"(?m)^BeatmapID\s*:\s*(\d+)\s*$");
-                    int id;
-                    if(int.TryParse(match.Groups[1].Value,out id))
+                    int id = LocalInventory.Id(raw);
+                    if(id > 0)
                         if (!found.TryAdd(id, Convert.ToHexString(md5.ComputeHash(raw)).ToLowerInvariant())) throw new InvalidDataException("Duplicate difficulty ID.");
                 }
             }

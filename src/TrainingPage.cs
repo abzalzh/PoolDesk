@@ -24,7 +24,7 @@ internal sealed class TrainingPage : UserControl
     internal TrainingPage(Func<Pool> currentPool)
     {
         this.currentPool = currentPool; Dock = DockStyle.Fill; Disposed += (s, e) => { lifetime.Cancel(); lifetime.Dispose(); api.Dispose(); };
-        var page = Page(); Controls.Add(page); Add(page, DeskUI.Text(T("Тренировки", "Training sheets"), 22));
+        var page = Page(); Controls.Add(page); Add(page, DeskUI.Text(T("Тренировки", "Training sheets"), Design.Heading));
         projects.Width = 195; slots.Width = 330;
         page.AutoScroll = true; grid.MinimumSize = new Size(0, 132);
         EmptyState(grid, DeskIcon.Practice, () => project == null
@@ -32,12 +32,21 @@ internal sealed class TrainingPage : UserControl
             : slot == null
                 ? (T("Добавь карты", "Add maps"), T("Импортируй открытый пул, ссылку или файл", "Import an open pool, URL or file"))
                 : (T("Пока нет попыток", "No attempts yet"), T("Запиши результат вручную или импортируй его через osu! API", "Record a score manually or import one via osu! API")));
-        grid.Columns[7].FillWeight = 185;
+        grid.Columns[7].FillWeight = 260;
+        grid.Columns[6].FillWeight = 145;
+        grid.Columns[3].FillWeight = grid.Columns[4].FillWeight = grid.Columns[5].FillWeight = 80;
+        Resize += (_, _) => {
+            int width = Math.Max(280, ClientSize.Width - LogicalToDeviceUnits(60));
+            notes.MaximumSize = evidence.MaximumSize = new Size(width, 0);
+        };
         grid.Columns[7].MinimumWidth = 135;
         Add(page, Row(projects, Button(T("Новый проект", "New project"), New), Button(T("Импорт пула", "Import pool"), () => _ = GuardAsync(this, ImportPool)), Button(T("Файл проекта…", "Project file…"), Files)));
         Add(page, Row(mode, slots, players, Button(T("Команда…", "Roster…"), Roster), Button("osu! API…", () => _ = GuardAsync(this, Sync)), Button("scores.db…", () => _ = GuardAsync(this, ImportLocal))));
         Add(page, notes); Add(page, grid, true); Add(page, evidence);
         Add(page, Row(Button(T("Записать попытку", "Record attempt"), Record, true), Button(T("План карты", "Map plan"), Plan), Button(T("План тренировок", "Practice planner"), Planner), Button(T("История версий", "Pool history"), () => { if (project != null) DarkForm.ShowMessage(FindForm(), string.Join("\n", project.Changes.AsEnumerable().Reverse())); })));
+        FitGridPage(page, grid, true);
+        int[] widths = { 92, 90, 115, 92, 110, 82, 150, 245 };
+        for (int i = 0; i < widths.Length; i++) grid.Columns[i].MinimumWidth = widths[i];
         projects.SelectedIndexChanged += (s, e) => Bind();
         slots.SelectedIndexChanged += (s, e) => Display(); players.SelectedIndexChanged += (s, e) => Display(); mode.SelectedIndexChanged += (s, e) => Display();
         if (Directory.Exists(TrainingProject.DirectoryName)) foreach (var file in Directory.EnumerateFiles(TrainingProject.DirectoryName, "*.json").OrderByDescending(File.GetLastWriteTimeUtc))
@@ -67,6 +76,7 @@ internal sealed class TrainingPage : UserControl
         slots.SelectedItem = project.Slots.Last();
     }
     void AddProject(TrainingProject p) { p.Save(); projects.Items.Add(p); projects.SelectedItem = p; }
+    internal void ApplyLanguage() { Display(); slots.Refresh(); }
     internal void SelectProject(string id)
     {
         var selected = projects.Items.Cast<TrainingProject>().FirstOrDefault(p => p.Id == id);
@@ -164,8 +174,8 @@ internal sealed class TrainingPage : UserControl
     }
     internal Form CreatePlanner()
     {
-        var f = new Form { ShowIcon = false, Text = project.Name + " · " + T("План тренировок", "Practice planner"), StartPosition = FormStartPosition.CenterParent, Size = new Size(1040, 550), MinimumSize = new Size(635, 390), Font = Font };
-        var layout = Page(); f.Controls.Add(layout); layout.AutoScroll = true;
+        var f = new DarkForm { ShowIcon = false, Text = project.Name + " · " + T("План тренировок", "Practice planner"), StartPosition = FormStartPosition.CenterParent, Size = new Size(1040, 550), MinimumSize = new Size(635, 390), Font = Font };
+        var layout = Page(); f.Body.Controls.Add(layout); layout.AutoScroll = true;
         var filter = Combo(T("Все карты", "All maps"), T("На тренировку", "Practice queue"),
             T("Только без попыток", "Unplayed only"), T("Мало данных", "Insufficient data"), T("Высокий разброс", "Volatile"));
         filter.Width = 210; filter.AccessibleName = T("Фильтр плана", "Planner filter");
@@ -210,6 +220,7 @@ internal sealed class TrainingPage : UserControl
         filter.SelectedIndexChanged += (s, e) => RefreshRows(); RefreshRows();
         table.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; OpenSelected(); } };
         table.CellDoubleClick += (o, e) => { if (e.RowIndex >= 0) { slots.SelectedItem = table.Rows[e.RowIndex].Tag; f.Close(); } };
+        FitGridPage(layout, table);
         ThemeManager.Apply(f); return f;
     }
     void Plan()
@@ -269,6 +280,7 @@ internal sealed class TrainingPage : UserControl
             table.RowCount = rows.Count; Add(page, table, true);
             var cancel = Button(T("Отмена", "Cancel"), () => dialog.DialogResult = DialogResult.Cancel);
             Add(page, Row(Button(T("Добавить попытки · ", "Import attempts · ") + rows.Count, () => dialog.DialogResult = DialogResult.OK, true), cancel));
+            FitGridPage(page, table);
             dialog.CancelButton = cancel;
             if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
             foreach (var row in rows)
@@ -302,6 +314,7 @@ internal sealed class TrainingPage : UserControl
             var fresh = candidates.Where(a => known.Add(a.ExternalId)).ToList();
             if (fresh.Count == 0) { DarkForm.ShowMessage(FindForm(), T("Среди последних публичных результатов новых попыток этой карты нет.", "No new attempts for this map among recent public scores.")); return; }
             if (!Confirm(this, member.Name + " · " + pick.Title + "\n" + T("Добавить попыток: ", "Append attempts: ") + fresh.Count)) return;
+            if (IsDisposed) return;
             p.Attempts.AddRange(fresh); SaveProject(p); Display();
         }
         finally { if (!IsDisposed) Enabled = true; }
@@ -359,10 +372,10 @@ internal sealed class TrainingPage : UserControl
     }
     void AllEvidence(object sender, EventArgs e) { if (evidence.Tag is string text && text.Length > 0) DarkForm.ShowMessage(FindForm(), text); }
 }
-internal sealed class EntryForm : Form
+internal sealed class EntryForm : DarkForm
 {
     readonly TableLayoutPanel fields = new() { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Padding = new Padding(16) };
-    internal EntryForm(string title) { Text = title; Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi; StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(540, 430); AutoScroll = true; Controls.Add(fields); fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40)); fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60)); }
+    internal EntryForm(string title) { Text = title; Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi; StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(540, 430); Body.AutoScroll = true; Body.Controls.Add(fields); fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40)); fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60)); }
     TControl AddField<TControl>(string label, TControl c) where TControl : Control
     {
         int i = fields.RowStyles.Count; fields.RowCount = i + 1; fields.RowStyles.Add(new RowStyle(SizeType.AutoSize)); fields.Controls.Add(DeskUI.Text(label), 0, i); c.Dock = DockStyle.Fill; fields.Controls.Add(c, 1, i); c.AccessibleName = label; return c;

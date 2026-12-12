@@ -14,6 +14,7 @@ internal static class PoolFiles
     {
         public string Stage = "", Slot = "", Title = "", Difficulty = "", Creator = "", Status = "", Mode = "osu", Checksum = "";
         public int BeatmapId, BeatmapsetId;
+        public long? DownloadBytes;
         public double? Stars, BPM, Length, CS, AR, OD, HP;
     }
     internal sealed class Package { public int Schema; public string Name = ""; public bool Tournament; public List<Row> Maps = new(); }
@@ -35,7 +36,7 @@ internal static class PoolFiles
                 string Get(string key) => cols.TryGetValue(key, out int i) ? values[i] : "";
                 int Id(string key) => int.TryParse(Get(key), out int n) ? n : 0;
                 double? D(string key) => double.TryParse(Get(key), NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) ? n : null;
-                doc.Maps.Add(new Row { Stage = Get("stage"), Slot = Get("slot"), BeatmapId = Id("beatmapId"), BeatmapsetId = Id("beatmapsetId"), Title = Get("title"), Difficulty = Get("difficulty"), Checksum = Get("checksum"), Stars = D("stars"), BPM = D("bpm"), Length = D("length"), Creator = Get("creator"), Status = Get("status"), Mode = "osu" });
+                doc.Maps.Add(new Row { DownloadBytes = long.TryParse(Get("downloadBytes"), out long size) ? size : null, Stage = Get("stage"), Slot = Get("slot"), BeatmapId = Id("beatmapId"), BeatmapsetId = Id("beatmapsetId"), Title = Get("title"), Difficulty = Get("difficulty"), Checksum = Get("checksum"), Stars = D("stars"), BPM = D("bpm"), Length = D("length"), Creator = Get("creator"), Status = Get("status"), Mode = "osu" });
             }
         }
         else
@@ -58,7 +59,7 @@ internal static class PoolFiles
             foreach (var r in group)
             {
                 if (r.BeatmapId <= 0 || r.BeatmapsetId <= 0 || string.IsNullOrWhiteSpace(r.Difficulty) || r.Title == null || r.Checksum?.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(r.Checksum, @"\A[a-fA-F0-9]{32}\z")) throw new InvalidDataException("Invalid difficulty in pool file.");
-                stage.Maps.Add(new Chart { Id = r.BeatmapId, Set = r.BeatmapsetId, Slot = tournament ? r.Slot ?? "" : "", Song = r.Title, Difficulty = r.Difficulty, Creator = r.Creator, Mode = r.Mode, Status = r.Status, Checksum = r.Checksum, Stars = r.Stars, BPM = r.BPM, Length = r.Length, CS = r.CS, AR = r.AR, OD = r.OD, HP = r.HP });
+                stage.Maps.Add(new Chart { DownloadBytes = r.DownloadBytes is > 0 and <= InputPolicy.ArchiveBytes ? r.DownloadBytes : null, Id = r.BeatmapId, Set = r.BeatmapsetId, Slot = tournament ? r.Slot ?? "" : "", Song = r.Title, Difficulty = r.Difficulty, Creator = r.Creator, Mode = r.Mode, Status = r.Status, Checksum = r.Checksum, Stars = r.Stars, BPM = r.BPM, Length = r.Length, CS = r.CS, AR = r.AR, OD = r.OD, HP = r.HP });
             }
             pool.Stages.Add(stage);
         }
@@ -85,7 +86,7 @@ internal static class PoolFiles
         foreach (var stage in pool.Stages) foreach (var m in stage.Maps)
             {
                 if (!m.Available) throw new InvalidDataException(UiText.Pick("Пул содержит неопределённые карты. Экспорт остановлен.", "Unresolved difficulties prevent a complete export."));
-                doc.Maps.Add(new Row { Stage = stage.Name, Slot = m.Slot, Title = m.Song, Difficulty = m.Difficulty, BeatmapId = m.Id, BeatmapsetId = m.Set, Creator = m.Creator, Mode = m.Mode, Checksum = m.Checksum, Stars = m.Stars, BPM = m.BPM, Length = m.Length, CS = m.CS, AR = m.AR, OD = m.OD, HP = m.HP, Status = m.Status });
+                doc.Maps.Add(new Row { DownloadBytes = m.DownloadBytes, Stage = stage.Name, Slot = m.Slot, Title = m.Song, Difficulty = m.Difficulty, BeatmapId = m.Id, BeatmapsetId = m.Set, Creator = m.Creator, Mode = m.Mode, Checksum = m.Checksum, Stars = m.Stars, BPM = m.BPM, Length = m.Length, CS = m.CS, AR = m.AR, OD = m.OD, HP = m.HP, Status = m.Status });
             }
         var data = JsonSerializer.SerializeToUtf8Bytes(doc, AppPaths.Json); if (data.Length > InputPolicy.JsonLimit) throw new InvalidDataException("Pool export exceeds 24 MiB.");
         string temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";

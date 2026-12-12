@@ -26,7 +26,7 @@ internal sealed class ManagerPage : UserControl
     internal ManagerPage()
     {
         Dock = DockStyle.Fill; var page = Page(); Controls.Add(page);
-        Add(page, DeskUI.Text(T("Менеджер коллекций", "Collection manager"), 22));
+        Add(page, DeskUI.Text(T("Менеджер коллекций", "Collection manager"), Design.Heading));
         Button Command(string ru, string en, Func<Task> action) => Button(T(ru, en), () => _ = GuardAsync(this, action));
         Add(page, Row(find, Command("Обновить", "Refresh", Reload), Command("Создать", "Create", () => Edit("new")), Command("Переименовать", "Rename", () => Edit("rename")), Command("Ещё…", "More…", More)));
         Add(page, Row(mapFind, missingOnly, Button(T("Сведения о карте", "Map details"), ShowMapDetails)));
@@ -34,6 +34,7 @@ internal sealed class ManagerPage : UserControl
         split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28)); split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 72)); split.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         StyleList(groups); groups.DisplayMember = ""; groups.Format += (s, e) => { if (e.ListItem is CollectionEntry g) e.Value = g.Name + "  (" + g.Hashes.Count + ")"; }; groups.FormattingEnabled = true;
         split.Controls.Add(groups, 0, 0); split.Controls.Add(maps, 1, 0); Add(page, split, true); Add(page, note);
+        FitGridPage(page, split, true);
         maps.Columns[0].FillWeight = 140; maps.Columns[1].FillWeight = 45; maps.Columns[2].FillWeight = 120; maps.VirtualMode = true;
         maps.CellValueNeeded += (s, e) =>
         {
@@ -47,6 +48,12 @@ internal sealed class ManagerPage : UserControl
         VisibleChanged += (s, e) => { if (Visible && root == null && !loading && OsuLocator.Valid(AppSettings.Current.OsuFolder)) _ = GuardAsync(this, Reload); };
         Disposed += (s, e) => { cancel.Cancel(); cancel.Dispose(); }; note.Text = T("Нажми «Обновить», чтобы прочитать коллекции osu!stable.", "Refresh to read your osu!stable collections.");
     }
+    internal void ResetLibrary()
+    {
+        root = null; groups.Items.Clear(); index.Clear(); snapshot = new(); ShowMaps();
+        if (Visible) ActivatePage();
+    }
+    internal void ApplyLanguage() { ShowMaps(); groups.Invalidate(); }
     internal void ActivatePage()
     {
         if (!loading && OsuLocator.Valid(AppSettings.Current.OsuFolder) && !string.Equals(root, AppSettings.Current.OsuFolder, StringComparison.OrdinalIgnoreCase))

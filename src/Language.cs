@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 static class L {
     internal static bool English;
-    internal static string SettingsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PoolDesk","language.txt");
+    internal static string SettingsFile => Path.Combine(AppPaths.Root,"language.txt");
     internal static readonly Dictionary<string,string> Strings = new Dictionary<string,string> {
         {"  ·  Показать слоты и ссылки","  ·  View slots and links"},
         {" (FM/TB: набор модов не задан)"," (FM/TB: mods not specified)"},
@@ -104,6 +104,8 @@ static class L {
         foreach(var pair in pairs) text=text.Replace(pair.Key,pair.Value);
         return text;
     }
-    internal static void Load() { try { English = File.Exists(SettingsFile) && File.ReadAllText(SettingsFile).Trim()=="en"; } catch(IOException) { } catch(UnauthorizedAccessException) { } }
-    internal static bool Save() { try { Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile)); File.WriteAllText(SettingsFile,English ? "en" : "ru"); return true; } catch(IOException) { return false; } catch(UnauthorizedAccessException) { return false; } }
+    internal static void Load() {
+        if (AppSettings.Current.Language is "ru" or "en") { English = AppSettings.Current.Language == "en"; return; }
+        try { English = File.Exists(SettingsFile) && File.ReadAllText(SettingsFile).Trim()=="en"; } catch(IOException) { } catch(UnauthorizedAccessException) { } }
+    internal static bool Save() { try { var settings = AppSettings.Current.Copy(); settings.Language = English ? "en" : "ru"; settings.Apply(); return true; } catch(IOException) { return false; } catch(UnauthorizedAccessException) { return false; } }
 }

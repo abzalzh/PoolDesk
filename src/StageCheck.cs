@@ -19,7 +19,7 @@ internal static class StageTools
     }
 }
 
-internal sealed class StageCheck : Form
+internal sealed class StageCheck : DarkForm
 {
     static string Caption(MapState state) => new MapMatch(state).Caption;
 
@@ -36,7 +36,7 @@ internal sealed class StageCheck : Form
         int verified = rows.Count(x => x.state == MapState.Verified);
         int idOnly = rows.Count(x => x.state == MapState.IdOnly);
         int issues = rows.Count - verified - idOnly;
-        var layout = Page(); layout.AutoScroll = true; Controls.Add(layout);
+        var layout = Page(); layout.AutoScroll = true; Body.Controls.Add(layout);
         var heading = DeskUI.Text(stage.ToString(), 18);
         heading.AutoSize = false; heading.AutoEllipsis = true;
         heading.Height = heading.Font.Height + 6; heading.Dock = DockStyle.Top;
@@ -84,6 +84,7 @@ internal sealed class StageCheck : Form
             copy.Enabled = table.RowCount > 0;
             ThemeManager.Apply(table);
         }
+        FitGridPage(layout, table);
         onlyIssues.CheckedChanged += (s, e) => RefreshRows();
         ThemeManager.Apply(this); RefreshRows();
     }

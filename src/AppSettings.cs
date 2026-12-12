@@ -54,7 +54,18 @@ class AppSettings {
     public int CacheLimitGB=5;
     public bool Sounds=true;
     public bool IncludeVideo=false;
-    public string Theme="System";
+    public string Theme="System", Language="";
+    internal AppSettings Copy()
+    {
+        var clone = (AppSettings)MemberwiseClone();
+        clone.Mirrors = new List<string>(Mirrors);
+        return clone;
+    }
+    internal void Apply()
+    {
+        Save();
+        Current = this;
+    }
     public bool Geometry=true;
     public bool Motion=true;
     public List<string> Mirrors=new List<string>{"Nerinyan","Catboy","Sayobot"};
@@ -63,7 +74,7 @@ class AppSettings {
         ParallelDownloads=Math.Clamp(ParallelDownloads,1,6); Attempts=Math.Clamp(Attempts,1,5);
         BackupCount=Math.Clamp(BackupCount,3,50); CacheLimitGB=Math.Clamp(CacheLimitGB,1,50);
         if(!Palette.Themes.Contains(Theme)) Theme="System";
-        Mirrors=(Mirrors??new List<string>()).Where(x=>DownloadQueue.Mirrors.ContainsKey(x)).Distinct().ToList();
+        Mirrors=(Mirrors??new List<string>()).Where(x=>x != null && DownloadQueue.Mirrors.ContainsKey(x)).Distinct().ToList();
         foreach(var key in DownloadQueue.Mirrors.Keys) if(!Mirrors.Contains(key)) Mirrors.Add(key);
     }
     internal static void Load() {

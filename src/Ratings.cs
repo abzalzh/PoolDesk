@@ -88,7 +88,7 @@ static class Ratings {
                 token.ThrowIfCancellationRequested(); map.BaseStars=result.Item1; map.ModStars=result.Item2;
                 if(mods == null) map.RatingError = L.T("Моды слота не распознаны; старрейт с модами неизвестен.");
             } catch(OperationCanceledException) { if(token.IsCancellationRequested) throw; map.RatingError=L.T("Сервер не ответил вовремя. Переключи стадию для повтора."); }
-            catch(Exception e) { map.RatingError=L.T("Не удалось рассчитать: ") + e.Message + L.T(" Переключи стадию для повтора."); }
+            catch(Exception) { map.RatingError=UiText.Pick("Не удалось рассчитать SR. Переключи стадию для повтора.", "SR calculation failed. Switch stages to retry."); }
             finally { map.RatingLoading=false; limit.Release(); if(!token.IsCancellationRequested) changed(map); }
         }
         await Task.WhenAll(Worker(), Worker());

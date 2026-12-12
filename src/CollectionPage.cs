@@ -16,7 +16,7 @@ internal sealed class CollectionPage : UserControl
     readonly ComboBox sort = Combo("★ ↑", "★ ↓", "BPM ↑", "BPM ↓", T("Длительность ↑", "Length ↑"), T("Длительность ↓", "Length ↓"));
     readonly ComboBox presence = Combo(T("Все карты", "All maps"), T("Установлены", "Installed"), T("Отсутствуют", "Missing"), T("Другая версия", "Other version"), T("Только .osz", "Archive only"), T("Только ID", "ID only"));
     readonly ComboBox status = Combo(T("Все статусы", "All statuses"));
-    readonly ComboBox target = new() { Width = 240, DropDownStyle = ComboBoxStyle.DropDown, AccessibleName = T("Коллекция назначения", "Target collection") };
+    readonly ComboBox target = new DarkComboBox() { Width = 240, DropDownStyle = ComboBoxStyle.DropDown, AccessibleName = T("Коллекция назначения", "Target collection") };
     readonly Label summary = DeskUI.Text(""), counter = DeskUI.Text("");
     readonly DataGridView grid = Grid("✓", T("Исполнитель / трек", "Artist / track"), T("Сложность", "Difficulty"), T("Маппер", "Mapper"), "★", "BPM", T("Секунды", "Seconds"), T("Библиотека", "Library"));
     readonly HashSet<(int Set, int Id, string Hash)> selected = new();
@@ -34,7 +34,7 @@ internal sealed class CollectionPage : UserControl
     {
         Dock = DockStyle.Fill;
         var page = Page(); Controls.Add(page); page.AutoScroll = true; grid.MinimumSize = new Size(0, 120);
-        Add(page, DeskUI.Text(T("Скачать коллекцию", "Download collection"), 22));
+        Add(page, DeskUI.Text(T("Скачать коллекцию", "Download collection"), Design.Heading));
         link.Text = Pool.ExampleCollection;
         load = Button(T("Открыть", "Load"), () => _ = GuardAsync(this, () => LoadMaps()), true);
         var fileButton = Button(T("Файл…", "File…"), () => _ = GuardAsync(this, async () =>
@@ -51,7 +51,9 @@ internal sealed class CollectionPage : UserControl
         source.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         link.Dock = DockStyle.Fill;
         source.Controls.Add(link, 0, 0); source.Controls.Add(load, 1, 0); source.Controls.Add(fileButton, 2, 0);
-        Add(page, source); Add(page, summary);
+        Add(page, source);
+        summary.AutoSize = false; summary.Height = summary.Font.Height + 6; summary.AutoEllipsis = true; summary.Dock = DockStyle.Top;
+        Add(page, summary);
         var advanced = Row(DeskUI.Text("SR"), min, DeskUI.Text("–"), max, sort, status);
         advanced.Visible = false;
         var filters = Button(T("Ещё фильтры", "More filters"), () => advanced.Visible = !advanced.Visible);
@@ -67,7 +69,14 @@ internal sealed class CollectionPage : UserControl
             ? (T("Открой коллекцию", "Open a collection"), T("Вставь ссылку или перетащи сюда JSON / CSV", "Paste a link or drop a JSON / CSV file here"))
             : (T("Нет подходящих карт", "No matching maps"), T("Измени запрос или сбрось фильтры", "Try a different search or reset the filters")));
         grid.VirtualMode = true; grid.MultiSelect = false; grid.Columns[0].FillWeight = 30; grid.Columns[1].FillWeight = 210;
-        grid.Columns[4].FillWeight = 45; grid.Columns[5].FillWeight = 50; grid.Columns[6].FillWeight = 60;
+        grid.Columns[4].FillWeight = 45; grid.Columns[5].FillWeight = 50; grid.Columns[6].FillWeight = 65; grid.Columns[7].FillWeight = 140;
+        grid.Columns[7].MinimumWidth = 145; grid.Columns[1].MinimumWidth = 122;
+        grid.Columns[4].MinimumWidth = 65;
+        grid.Columns[5].MinimumWidth = 72;
+        grid.Columns[6].MinimumWidth = 96;
+        grid.Columns[2].MinimumWidth = 115;
+        grid.Columns[3].MinimumWidth = 100;
+        grid.Columns[0].MinimumWidth = 42; grid.Columns[0].DefaultCellStyle.ForeColor = Palette.Current.Accent;
         grid.CellValueNeeded += (s, e) =>
         {
             if (e.RowIndex < 0 || e.RowIndex >= visibleMaps.Count) return;
@@ -85,10 +94,11 @@ internal sealed class CollectionPage : UserControl
         };
         grid.CellClick += (s, e) => { if (e.RowIndex >= 0 && e.ColumnIndex == 0) ToggleMap(e.RowIndex); };
         grid.KeyDown += (s, e) => { if (e.KeyCode == Keys.Space && grid.CurrentRow != null) { ToggleMap(grid.CurrentRow.Index); e.SuppressKeyPress = true; } };
-        grid.CellToolTipTextNeeded += (s, e) => { if (e.RowIndex >= 0 && e.RowIndex < visibleMaps.Count) { var m = visibleMaps[e.RowIndex]; e.ToolTipText = $"{m.Status} · AR {Chart.Display(m.AR)} · OD {Chart.Display(m.OD)} · CS {Chart.Display(m.CS)} · HP {Chart.Display(m.HP)}\n{m.Url}"; } };
+        grid.CellToolTipTextNeeded += (s, e) => { if (e.RowIndex >= 0 && e.RowIndex < visibleMaps.Count) { var m = visibleMaps[e.RowIndex]; e.ToolTipText = $"{m.Song} [{m.Difficulty}] · {m.Creator}\n{Presence(m)} · {m.Status} · AR {Chart.Display(m.AR)} · OD {Chart.Display(m.OD)} · CS {Chart.Display(m.CS)} · HP {Chart.Display(m.HP)}\n{m.Url}"; } };
+        MapActions.Attach(grid, i => visibleMaps[i], Match, () => pool.Name, AddToCollection, () => loading);
         Add(page, grid, true);
         install = Button(T("Установить выбранные", "Install selected"), () => _ = GuardAsync(this, () => Transfer(true)), true);
-        save = Button(T("Только .osz", "Save .osz"), () => _ = GuardAsync(this, () => Transfer(false)));
+        save = Button(T("Сохранить .osz", "Save .osz"), () => _ = GuardAsync(this, () => Transfer(false)));
         Add(page, Row(DeskUI.Text(T("В коллекцию", "Target")), target, install, save));
         summary.Text = T("Открой ссылку osu!Collector или выбери файл JSON / CSV.", "Open an osu!Collector link or select a JSON / CSV file.");
         OnSearch(search, () => pool?.Stages[0].Maps.Count ?? 0, Filter); sort.SelectedIndexChanged += (s, e) => Filter(); min.ValueChanged += (s, e) => Filter(); max.ValueChanged += (s, e) => Filter();
@@ -96,6 +106,12 @@ internal sealed class CollectionPage : UserControl
         link.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { load.PerformClick(); e.SuppressKeyPress = true; } };
         link.AllowDrop = true; link.DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.Text)) e.Effect = DragDropEffects.Copy; };
         link.DragDrop += (s, e) => link.Text = e.Data.GetData(DataFormats.Text) as string ?? "";
+        FitGridPage(page, grid, true);
+        Resize += (_, _) => {
+            bool compact = ClientSize.Width < LogicalToDeviceUnits(750);
+            search.Width = compact ? 148 : 264;
+            target.Width = compact ? 155 : 240;
+        };
         Disposed += ReleaseResources;
         UpdateCount();
     }
@@ -105,6 +121,20 @@ internal sealed class CollectionPage : UserControl
         lifetime.Cancel(); lifetime.Dispose(); description.Dispose();
     }
     string Presence(Chart m) => Match(m).Caption;
+    internal void ResetLibrary()
+    {
+        library = null; target.Items.Clear(); Filter();
+    }
+    internal void ApplyLanguage()
+    {
+        foreach (var combo in new[] { sort, presence, status })
+        {
+            int count = combo == status ? Math.Min(1, combo.Items.Count) : combo.Items.Count;
+            for (int i = 0; i < count; i++) combo.Items[i] = Caption((string)combo.Items[i]);
+        }
+        if (pool != null && !loading) summary.Text = pool.Name + "  ·  " + T("Сложностей: ", "Difficulties: ") + pool.Stages[0].Maps.Count;
+        Filter();
+    }
     internal void OpenSource(string url) { if (!loading) { link.Text = url; load.PerformClick(); } }
     internal void FocusSearch() { search.Focus(); search.SelectAll(); }
     void ResetFilters()
@@ -139,7 +169,7 @@ internal sealed class CollectionPage : UserControl
             target.Text = result.Name; status.Items.Clear(); status.Items.Add(T("Все статусы", "All statuses"));
             status.Items.AddRange(result.Stages[0].Maps.Select(m => m.Status).Where(x => !string.IsNullOrEmpty(x)).Distinct().OrderBy(x => x).ToArray()); status.SelectedIndex = 0;
             summary.Text = result.Name + (!string.IsNullOrEmpty(result.Author) ? "  ·  " + result.Author : "") + "  ·  " + T("Сложностей: ", "Difficulties: ") + result.Stages[0].Maps.Count + libraryWarning;
-            description.SetToolTip(summary, result.Description ?? "");
+            description.SetToolTip(summary, summary.Text + "\n" + result.Description);
         }
         catch { summary.Text = pool == null ? T("Не удалось открыть источник.", "Could not open source.") :
             T("Новый источник не открылся. В таблице осталась коллекция «", "Could not open the new source. Still showing “") + pool.Name + T("».", "”."); throw; }
@@ -203,11 +233,55 @@ internal sealed class CollectionPage : UserControl
             5 => Match(m).State == MapState.InstalledById, _ => true
         });
         visibleMaps = query == sorted ? sorted : query.ToList();
-        SetRows(grid, visibleMaps.Count); UpdateCount();
+        SetRows(grid, visibleMaps.Count);
+        int installed = 0, missing = 0, conflicts = 0, archives = 0;
+        if (library != null) foreach (var m in visibleMaps)
+        {
+            switch (Match(m).State)
+            {
+                case MapState.InstalledExact: case MapState.InstalledById: installed++; break;
+                case MapState.Missing: missing++; break;
+                case MapState.DifferentVersion: conflicts++; break;
+                case MapState.ArchiveOnly: archives++; break;
+            }
+        }
+        totals = library == null ? T("Нет индекса Songs", "Songs unchecked") :
+            T("Установлено ", "Installed ") + installed + T(" · нет ", " · missing ") + missing +
+            T(" · другая версия ", " · conflicts ") + conflicts + " · .osz " + archives;
+        UpdateCount();
     }
     void Mark(bool value) { foreach (var m in visibleMaps.Where(x => x.Available)) { if (value) selected.Add(m.Key); else selected.Remove(m.Key); } grid.Invalidate(); UpdateCount(); }
     void ToggleMap(int i) { var m = visibleMaps[i]; if (m.Available && !selected.Remove(m.Key)) selected.Add(m.Key); grid.InvalidateRow(i); UpdateCount(); }
-    void UpdateCount() { refresh.Enabled = !loading && pool != null; counter.Text = T("Выбрано ", "Selected ") + selected.Count + "  ·  " + T("видно ", "visible ") + visibleMaps.Count; install.Enabled = save.Enabled = !loading && selected.Count > 0; }
+    string totals = "";
+    void UpdateCount()
+    {
+        refresh.Enabled = !loading && pool != null;
+        counter.Text = T("Выбрано ", "Selected ") + selected.Count + T(" · видно ", " · visible ") + visibleMaps.Count +
+            (pool == null ? "" : "  |  " + totals);
+        install.Enabled = save.Enabled = !loading && selected.Count > 0;
+    }
+    string Estimate(IEnumerable<Chart> maps)
+    {
+        var sizes = maps.GroupBy(m => m.Set).Select(g => g.Select(m => m.DownloadBytes).FirstOrDefault(size => size.HasValue)).ToArray();
+        return sizes.All(s => s.HasValue) ? $"≈ {sizes.Sum() / 1048576d:0.0} MiB" : T("размер неизвестен", "size unknown");
+    }
+    async Task AddToCollection(Chart map, string name)
+    {
+        string root = StableRoot(this);
+        if (root == null || loading) return;
+        loading = true; load.Enabled = false; UpdateCount();
+        try
+        {
+            var plan = new BatchPlan { Name = pool.Name, Stage = pool.Stages[0].Name, Source = pool.Source,
+                Root = root, Destination = AppPaths.Cache, Collection = name, Maps = new() { map } };
+            var receipt = await Jobs.Run(plan);
+            await Index(root, pool, lifetime.Token);
+            summary.Text = UiText.State(receipt.State) + " · " + plan.Message;
+            if (receipt.Errors.Count > 0) DarkForm.ShowMessage(FindForm(), receipt.Errors[0]);
+        }
+        finally { FinishOperation(); }
+    }
+
     async Task Transfer(bool toGame)
     {
         if (pool == null || loading) return;
@@ -227,6 +301,7 @@ internal sealed class CollectionPage : UserControl
             int installed = maps.Count(m => Match(m).Installed), different = maps.Count(m => Match(m).State == MapState.DifferentVersion);
             string preview = pool.Name + "\n" + T("Выбрано сложностей: ", "Selected difficulties: ") + maps.Count + T(" · Наборов: ", " · Sets: ") + maps.Select(m => m.Set).Distinct().Count() +
                 (toGame ? "\n" + T("Установлено / отсутствует / другая версия: ", "Installed / missing / other version: ") + installed + " / " + maps.Count(m => Match(m).State == MapState.Missing) + " / " + different + "\n" + T("В коллекцию: ", "Target: ") + name : "") + "\n" + destination;
+            preview += "\n" + T("Загрузка: ", "Download: ") + Estimate(maps.Where(m => !toGame || !Match(m).Installed && Match(m).State != MapState.ArchiveOnly));
             preview += "\n" + T("Только архив: ", "Archive only: ") + maps.Count(m => Match(m).State == MapState.ArchiveOnly)
                 + " · " + T("Без MD5 источника, проверка по ID: ", "No source MD5, ID check only: ") + maps.Count(m => string.IsNullOrEmpty(m.Checksum));
             if (!Confirm(this, preview)) return;
