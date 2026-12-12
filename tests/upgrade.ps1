@@ -18,25 +18,40 @@ New-Item -ItemType File -Path "$game/osu!.exe" | Out-Null
 @{ Theme='Purple'; IncludeVideo=$true; OsuFolder=$game; ParallelDownloads=2 } | ConvertTo-Json | Set-Content "$profileDir/settings.json"
 Set-Content "$profileDir/language.txt" 'en'
 $id = [guid]::NewGuid().ToString('N')
-@{ Id=$id; Name='Upgrade'; Schema=1; Players=@(@{Id=[guid]::NewGuid().ToString('N');Name='Player'}) } | ConvertTo-Json -Depth 8 | Set-Content "$profileDir/Projects/$id.json"
+$memberId = [guid]::NewGuid().ToString('N')
+$slotId = [guid]::NewGuid().ToString('N')
+@{
+    Id=$id; Name='Upgrade'; Schema=1
+    Players=@(@{Id=$memberId;Name='Player'})
+    Slots=@(@{Id=$slotId;Stage='SF';Slot='NM1';MapId=11;Title='A & B';Difficulty='Hard'})
+    Attempts=@(@{Id=[guid]::NewGuid().ToString('N');SlotId=$slotId;PlayerId=$memberId;Score=777000;Accuracy=97.12;Scoring='Stable ScoreV2';Mods='NM';Ruleset='osu'})
+} | ConvertTo-Json -Depth 8 | Set-Content "$profileDir/Projects/$id.json"
 @{ Id=$id; State='Completed'; Pool='Cup'; Root=$game; Collection='A&B' } | ConvertTo-Json | Set-Content "$profileDir/History/$id.json"
 @{ Id=$id; State='Completed'; Name='Cup'; Root=$game; Collection='A&B' } | ConvertTo-Json | Set-Content "$profileDir/Jobs/$id.json"
 $files = @(Get-ChildItem $profileDir -Recurse -File) + @(Get-Item "$game/collection.db")
 $before = $files | Get-FileHash
+function Test-PoolDeskWindow([string]$app, [string]$version, [string]$kind) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $proc = Start-Process $app -PassThru
+    $until = [DateTime]::UtcNow.AddSeconds(60)
+    do {
+        Start-Sleep -Milliseconds 50
+        $proc.Refresh()
+        if ($proc.HasExited) { throw "Unexpected exit of $app" }
+    } until ($proc.MainWindowTitle -like "PoolDesk $version*" -or [DateTime]::UtcNow -gt $until)
+    if ($proc.MainWindowTitle -notlike "PoolDesk $version*") { throw 'Main window did not appear' }
+    $timer.Stop()
+    Write-Output "WINDOW $version $kind $($timer.ElapsedMilliseconds) ms"
+    Start-Sleep -Milliseconds 1500
+    if (-not $proc.CloseMainWindow() -or -not $proc.WaitForExit(15000) -or $proc.ExitCode) { throw 'Application did not exit cleanly' }
+    $proc.Dispose()
+}
+Test-PoolDeskWindow $installed '2.3.0' 'installed'
 $next = Start-Process "./artifacts/PoolDesk-$env:RELEASE_VERSION-Setup.exe" -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
 $portable = Join-Path $env:RUNNER_TEMP 'PoolDesk ZIP'
 Expand-Archive "./artifacts/PoolDesk-$env:RELEASE_VERSION-win-x64.zip" -DestinationPath $portable
 if ($next.ExitCode -or (Get-FileHash $installed).Hash -ne (Get-FileHash "$portable/PoolDesk.exe").Hash) { throw 'Setup / portable mismatch' }
-foreach ($app in @($installed, "$portable/PoolDesk.exe")) {
-    $proc = Start-Process $app -PassThru
-    $until = [DateTime]::UtcNow.AddSeconds(60)
-    do {
-        Start-Sleep -Milliseconds 300
-        $proc.Refresh()
-        if ($proc.HasExited) { throw "Unexpected exit of $app" }
-    } until ($proc.MainWindowTitle -like "PoolDesk $env:RELEASE_VERSION*" -or [DateTime]::UtcNow -gt $until)
-    if ($proc.MainWindowTitle -notlike "PoolDesk $env:RELEASE_VERSION*") { throw 'Main window did not appear' }
-    if (-not $proc.CloseMainWindow() -or -not $proc.WaitForExit(15000) -or $proc.ExitCode) { throw 'Application did not exit cleanly' }
-}
+Test-PoolDeskWindow $installed $env:RELEASE_VERSION 'installed'
+Test-PoolDeskWindow "$portable/PoolDesk.exe" $env:RELEASE_VERSION 'zip'
 foreach ($item in $before) { if ($item.Hash -ne (Get-FileHash -LiteralPath $item.Path).Hash) { throw "Upgrade changed $($item.Path)" } }
 Write-Output "Verified 2.3.0 upgrade, ZIP and Setup launch, and profile and collection bytes."
