@@ -31,7 +31,7 @@ internal sealed class TrainingPage : UserControl
             ? (T("Начни тренировку", "Start training"), T("Создай проект и импортируй маппул", "Create a project and import a pool"))
             : slot == null
                 ? (T("Добавь карты", "Add maps"), T("Импортируй открытый пул, ссылку или файл", "Import an open pool, URL or file"))
-                : (T("Пока нет попыток", "No attempts yet"), T("Запиши результат вручную или импортируй его через osu! API", "Record a score manually or import one via osu! API")));
+                : (T("Пока нет попыток", "No attempts yet"), T("Запиши результат или импортируй его из scores.db или osu! API", "Record an attempt or import from scores.db or the osu! API")));
         grid.Columns[7].FillWeight = 260;
         grid.Columns[6].FillWeight = 145;
         grid.Columns[3].FillWeight = grid.Columns[4].FillWeight = grid.Columns[5].FillWeight = 80;
@@ -269,10 +269,14 @@ internal sealed class TrainingPage : UserControl
             var rows = preview.Results.Where(r => r.Player == players[i]).OrderByDescending(r => r.Attempt.Time).ToList();
             using var dialog = new DarkForm { Text = "scores.db · " + preview.Version, Size = new Size(990, 520), StartPosition = FormStartPosition.CenterParent };
             var page = Page(); page.AutoScroll = true; dialog.Body.Controls.Add(page);
-            Add(page, DeskUI.Text(players[i] + "  →  " + p.Name + " / " + member.Name, 14));
+            var heading = DeskUI.Text(players[i] + "  →  " + p.Name + " / " + member.Name, 14);
+            heading.AutoSize=false; heading.AutoEllipsis=true; heading.Height=heading.Font.Height + 8; heading.Dock=DockStyle.Top;
+            Add(page, heading);
             Add(page, DeskUI.Text(info, 9, Tone.Muted));
             var table = Grid(T("Слот", "Slot"), T("Дата", "Date"), T("Моды", "Mods"), T("Система", "Scoring"), "Acc", T("Промахи", "Misses"), T("Комбо", "Combo"), T("Счёт", "Score"));
             table.Columns[1].FillWeight = 175; table.Columns[3].FillWeight = 155;
+            int[] widths = { 146, 153, 72, 143, 83, 105, 82, 98 };
+            for (int column=0; column<widths.Length; column++) table.Columns[column].MinimumWidth=widths[column];
             table.VirtualMode = true;
             table.CellValueNeeded += (_, e) => {
                 var row = rows[e.RowIndex]; var a = row.Attempt;

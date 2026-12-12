@@ -11,7 +11,6 @@ class Window : DarkForm {
     internal static readonly Color Bg = Color.FromArgb(16,19,27), Surface = Color.FromArgb(25,30,41),
         Ink = Color.FromArgb(237,241,249), Muted = Color.FromArgb(151,163,185), Pink = Color.FromArgb(174,158,255),
         Line = Color.FromArgb(43,51,68), Warn = Color.FromArgb(244,188,111);
-    static readonly string StateDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PoolDesk");
     readonly TextBox link = new TextBox(), collection = new TextBox();
     readonly Label title = new Label(), status = new Label(), count = new Label(), detailTitle = new Label(), detailMeta = new Label();
     readonly LinkLabel detailLink = new LinkLabel(), notice = new LinkLabel();
@@ -234,6 +233,9 @@ class Window : DarkForm {
             try { RecentPool.Record(loaded); } catch(Exception ex) { CrashLog.Write(ex); }
             status.Text = L.T("Выбери стадию. Нажми на карту, чтобы посмотреть параметры.");
         }); };
+        var stageTip = new ToolTip();
+        stagePicker.Disposed += (_, _) => stageTip.Dispose();
+        stagePicker.TextChanged += (_, _) => stageTip.SetToolTip(stagePicker, stagePicker.Text);
         stages.SelectedIndexChanged += delegate { stagePicker.Text=stages.SelectedItem?.ToString()??L.T("Стадия турнира"); ShowStage(); };
         add.Click += delegate { options.Visible = true; collection.Focus(); status.Text = L.T("Выбери стадию выше и проверь название коллекции."); };
         create.CheckedChanged += delegate { collection.Enabled = create.Checked; };

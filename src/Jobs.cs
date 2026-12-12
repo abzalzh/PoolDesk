@@ -146,7 +146,7 @@ internal sealed class DownloadsPage : UserControl
             if (r == null) { DarkForm.ShowMessage(FindForm(), UiText.State(Selected.State) + "\n" + Selected.Message); return; }
             var selectedMaps = Selected.Maps; int withHash = selectedMaps.Count(m => !string.IsNullOrEmpty(m.Checksum));
             string description = T("MD5 источника: ", "Source MD5 supplied: ") + withHash + "/" + selectedMaps.Count + "\n" + r.Pool + " / " + r.Stage + "\n" + r.Source + "\n" + r.Collection + "\n" + UiText.State(r.State) + "\n" +
-                T("Папки в Songs: ", "Folders in Songs: ") + r.Folders.Count(f => Directory.Exists(f.Path)) + "\n" + T("Коллекция записана: ", "Collection committed: ") + r.CollectionCommitted +
+                T("Папки в Songs: ", "Folders in Songs: ") + r.Folders.Count(f => Directory.Exists(f.Path)) + "\n" + T("Коллекция записана: ", "Collection committed: ") + (r.CollectionCommitted ? T("да","yes") : T("нет","no")) +
                 "\n" + T("Ошибки: ", "Errors: ") + r.Failed + "\n" + string.Join("\n", r.Errors.Take(25)) + "\n" + string.Join("\n", r.Staging.Where(Directory.Exists)) + "\n" + r.Log;
             DarkForm.ShowMessage(FindForm(), description);
         });

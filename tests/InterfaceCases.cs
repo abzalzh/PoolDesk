@@ -10,6 +10,68 @@ partial class TestRunner
 {
     static void InterfaceCases()
     {
+        Test("scores.db UI preview, cancel and confirm preserve the source", () =>
+        {
+            string oldRoot=AppPaths.Root; var settings=AppSettings.Current; bool english=L.English;
+            try
+            {
+                string game=Game("score-preview");
+                AppPaths.Root=Dir("score-preview-profile");
+                AppSettings.Current=new() { Theme="Purple", Motion=false, OsuFolder=game };
+                L.English=false;
+                var p=TrainingProject.Create("Winter Cup • Solo");
+                var m=Chart(8); m.Song="Signal & Noise";
+                p.AddMap("SF",m); p.Save();
+                string path=Path.Combine(game,"scores.db");
+                var bytes=ScoresFixture(m.Checksum); File.WriteAllBytes(path,bytes);
+                using var shell=new Shell { StartPosition=FormStartPosition.Manual, Location=new Point(-16000,-16000),ShowInTaskbar=false };
+                shell.Show(); shell.Navigate(4); Application.DoEvents();
+                var page=Descendants(shell).OfType<TrainingPage>().Single();
+                foreach (bool accept in new[]{false,true})
+                {
+                    int preview=0;
+                    using var timer=new System.Windows.Forms.Timer {Interval=150};
+                    timer.Tick+=(_,_)=>{
+                        var dialog=Application.OpenForms.Cast<Form>().LastOrDefault(f=>f.Visible && f.Modal);
+                        if (dialog==null) return;
+                        if (dialog.Text.Contains("Игрок из scores.db")) { dialog.DialogResult=DialogResult.OK; return; }
+                        timer.Stop();
+                        if (!dialog.Text.StartsWith("scores.db")) { dialog.DialogResult=DialogResult.Cancel; return; }
+                        preview=Descendants(dialog).OfType<DataGridView>().Single().RowCount;
+                        if (!accept) Snap(dialog,"scores-preview");
+                        dialog.DialogResult=accept?DialogResult.OK:DialogResult.Cancel;
+                    };
+                    timer.Start();
+                    Descendants(page).OfType<Button>().Single(b=>b.Text=="scores.db…").PerformClick();
+                    Until(()=>!page.Working);
+                    Check(preview==2 && TrainingProject.Read(p.FileName).Attempts.Count==(accept?2:0), "score preview/commit");
+                    Check(File.ReadAllBytes(path).SequenceEqual(bytes),"source changed");
+                }
+                shell.Close();
+            }
+            finally { AppPaths.Root=oldRoot; AppSettings.Current=settings; L.English=english; }
+        });
+
+        Test("map name prompt renders Unicode and cancel leaves input untouched", () =>
+        {
+            using var form = new DarkForm { StartPosition=FormStartPosition.Manual, Location=new Point(-16000,-16000),ShowInTaskbar=false };
+            form.Show();
+            string name="Снег & 星";
+            bool viewed=false;
+            using var timer=new System.Windows.Forms.Timer { Interval=180 };
+            timer.Tick+=(_,_)=>{
+                var dialog=Application.OpenForms.Cast<Form>().LastOrDefault(f=>f.Visible && f.Modal);
+                if (dialog==null) return;
+                timer.Stop();
+                viewed=Descendants(dialog).OfType<TextBox>().Single().Text==name;
+                Snap(dialog, "name-prompt");
+                dialog.DialogResult=DialogResult.Cancel;
+            };
+            timer.Start();
+            Check(DeskUI.Ask(form,"Коллекция",name)==null && viewed,"cancel");
+            form.Close();
+        });
+
         Test("reject ID-only payloads and audio paths outside the map directory", () =>
         {
             string song = Dir(Path.Combine("audio", "song")), osu = Path.Combine(song,"map.osu");

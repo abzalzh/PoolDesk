@@ -130,12 +130,12 @@ internal static class DeskUI
     }
     internal static string Ask(Control owner, string caption, string value = "")
     {
-        using var f = new Form { Text = caption, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(440, 116), MinimumSize = new Size(360, 150), Font = owner.Font, MaximizeBox = false, MinimizeBox = false };
+        using var f = new DarkForm { Text = caption, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(510, 182), MinimumSize = new Size(360, 174), Font = owner.Font, MaximizeBox = false, MinimizeBox = false };
         var input = Input(caption); input.Text = value; input.Dock = DockStyle.Top; input.MaxLength = 256;
         var ok = Button("OK", () => f.DialogResult = DialogResult.OK, true);
         var cancel = Button(T("Отмена", "Cancel"), () => f.DialogResult = DialogResult.Cancel);
         var row = Row(ok, cancel); row.Dock = DockStyle.Bottom;
-        f.Padding = new Padding(14); f.Controls.Add(input); f.Controls.Add(row); f.AcceptButton = ok; f.CancelButton = cancel;
+        f.Body.Padding = new Padding(14); f.Body.Controls.Add(input); f.Body.Controls.Add(row); f.AcceptButton = ok; f.CancelButton = cancel;
         ok.Enabled = !string.IsNullOrWhiteSpace(value); input.TextChanged += (s, e) => ok.Enabled = !string.IsNullOrWhiteSpace(input.Text);
         f.Shown += (s, e) => { input.Focus(); input.SelectAll(); }; ThemeManager.Apply(f);
         return f.ShowDialog(owner.FindForm()) == DialogResult.OK ? input.Text.Trim() : null;

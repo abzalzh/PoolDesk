@@ -116,6 +116,18 @@ internal sealed class ControlChrome : NativeWindow
 
 class DarkComboBox : ComboBox
 {
+    readonly ToolTip hint = new();
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        string value = Text;
+        hint.SetToolTip(this, TextRenderer.MeasureText(value, Font).Width + 30 > Width ? value : null);
+    }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) hint.Dispose();
+        base.Dispose(disposing);
+    }
     protected override void OnDropDown(EventArgs e)
     {
         int width = Width;
