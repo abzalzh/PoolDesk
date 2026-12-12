@@ -93,12 +93,15 @@ partial class TestRunner
             family.SelectedItem = "HD"; Check(grid.RowCount == 2, "family");
             search.Text = "practice expert hd"; Check(grid.RowCount == 1 && ((Chart)grid.Rows[0].Tag).Slot == "HD1", "combined search");
             Check(stage.Maps.Count == 8 && pool.SelectSlot("NM1").Maps.Count == 1, "filter changed the installation scope");
+            Check(window.ListedMaps(false).Single() == stage.Maps[2], "copy scope ignored filters");
             search.Clear(); family.SelectedIndex = 0; grid.CurrentCell = grid.Rows[2].Cells[0]; Application.DoEvents();
             var details = controls.OfType<Button>().Single(b => b.Text == "Параметры карты").Parent;
             void CheckTable() => Check(grid.Height >= grid.ColumnHeadersHeight + 2 * grid.RowTemplate.Height && grid.Bottom <= details.Top,
                 $"Tournament grid {grid.Bounds}, details {details.Bounds}, shell {shell.Size}, DPI {shell.DeviceDpi}");
             CheckTable();
             Snap(shell, "release-tournament");
+            grid.Rows[0].Selected = true;
+            Check(window.ListedMaps(true).SequenceEqual(new[] { stage.Maps[0], stage.Maps[2] }), "selected maps out of stage order");
             shell.Size = new Size(760, 530); Application.DoEvents(); CheckTable();
             shell.Close();
         });

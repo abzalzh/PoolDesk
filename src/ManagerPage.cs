@@ -21,11 +21,12 @@ internal sealed class ManagerPage : UserControl
     List<string> filtered = new();
     string root;
     bool loading;
+    internal bool Working => loading;
     CollectionEntry Current => groups.SelectedItem as CollectionEntry;
     internal ManagerPage()
     {
         Dock = DockStyle.Fill; var page = Page(); Controls.Add(page);
-        Add(page, DeskUI.Text(T("Менеджер коллекций", "Collection manager"), 22));
+        Add(page, DeskUI.Text(T("Менеджер коллекций", "Collection manager"), Design.Heading));
         Button Command(string ru, string en, Func<Task> action) => Button(T(ru, en), () => _ = GuardAsync(this, action));
         Add(page, Row(find, Command("Обновить", "Refresh", Reload), Command("Создать", "Create", () => Edit("new")), Command("Переименовать", "Rename", () => Edit("rename")), Command("Ещё…", "More…", More)));
         Add(page, Row(mapFind, missingOnly, Button(T("Сведения о карте", "Map details"), ShowMapDetails)));
@@ -33,19 +34,26 @@ internal sealed class ManagerPage : UserControl
         split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28)); split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 72)); split.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         StyleList(groups); groups.DisplayMember = ""; groups.Format += (s, e) => { if (e.ListItem is CollectionEntry g) e.Value = g.Name + "  (" + g.Hashes.Count + ")"; }; groups.FormattingEnabled = true;
         split.Controls.Add(groups, 0, 0); split.Controls.Add(maps, 1, 0); Add(page, split, true); Add(page, note);
+        FitGridPage(page, split, true);
         maps.Columns[0].FillWeight = 140; maps.Columns[1].FillWeight = 45; maps.Columns[2].FillWeight = 120; maps.VirtualMode = true;
         maps.CellValueNeeded += (s, e) =>
         {
             if (e.RowIndex < 0 || e.RowIndex >= filtered.Count) return; string h = filtered[e.RowIndex]; index.TryGetValue(h, out var m);
             e.Value = e.ColumnIndex switch { 0 => m == null ? T("Файл не найден", "Missing file") : Path.GetFileNameWithoutExtension(m.Path), 1 => m?.Id.ToString() ?? "—", _ => h };
         };
-        groups.SelectedIndexChanged += (s, e) => ShowMaps(); find.TextChanged += (s, e) => ShowGroups(); mapFind.TextChanged += (s, e) => ShowMaps();
+        groups.SelectedIndexChanged += (s, e) => ShowMaps(); find.TextChanged += (s, e) => ShowGroups(); OnSearch(mapFind, () => Current?.Hashes.Count ?? 0, ShowMaps);
         missingOnly.CheckedChanged += (s, e) => ShowMaps();
         maps.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) ShowMapDetails(); };
         maps.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ShowMapDetails(); } };
         VisibleChanged += (s, e) => { if (Visible && root == null && !loading && OsuLocator.Valid(AppSettings.Current.OsuFolder)) _ = GuardAsync(this, Reload); };
-        Disposed += (s, e) => cancel.Cancel(); note.Text = T("Нажми «Обновить», чтобы прочитать коллекции osu!stable.", "Refresh to read your osu!stable collections.");
+        Disposed += (s, e) => { cancel.Cancel(); cancel.Dispose(); }; note.Text = T("Нажми «Обновить», чтобы прочитать коллекции osu!stable.", "Refresh to read your osu!stable collections.");
     }
+    internal void ResetLibrary()
+    {
+        root = null; groups.Items.Clear(); index.Clear(); snapshot = new(); ShowMaps();
+        if (Visible) ActivatePage();
+    }
+    internal void ApplyLanguage() { ShowMaps(); groups.Invalidate(); }
     internal void ActivatePage()
     {
         if (!loading && OsuLocator.Valid(AppSettings.Current.OsuFolder) && !string.Equals(root, AppSettings.Current.OsuFolder, StringComparison.OrdinalIgnoreCase))
@@ -60,7 +68,7 @@ internal sealed class ManagerPage : UserControl
         {
             var token = cancel.Token;
             var data = await Task.Run(() => (CollectionStore.Load(dir), LocalInventory.Scan(Stable.Songs(dir), token, _ => { })), token);
-            token.ThrowIfCancellationRequested(); root = dir; snapshot = data.Item1; index = data.Item2.Maps.DistinctBy(m => m.Hash, StringComparer.OrdinalIgnoreCase).ToDictionary(m => m.Hash, StringComparer.OrdinalIgnoreCase); ShowGroups();
+            token.ThrowIfCancellationRequested(); root = dir; snapshot = data.Item1; index = data.Item2.Maps.Where(m => !m.IsArchive).DistinctBy(m => m.Hash, StringComparer.OrdinalIgnoreCase).ToDictionary(m => m.Hash, StringComparer.OrdinalIgnoreCase); ShowGroups();
         }
         finally { loading = false; if (!IsDisposed) Enabled = true; }
     }
@@ -74,9 +82,10 @@ internal sealed class ManagerPage : UserControl
     void ShowMaps()
     {
         var all = Current?.Hashes ?? new();
-        filtered = all.Where(h => (!missingOnly.Checked || !index.ContainsKey(h)) && (h.Contains(mapFind.Text, StringComparison.OrdinalIgnoreCase) ||
-            index.TryGetValue(h, out var m) && m.Path.Contains(mapFind.Text, StringComparison.OrdinalIgnoreCase))).ToList();
-        maps.RowCount = filtered.Count; maps.Invalidate();
+        string term = mapFind.Text;
+        filtered = all.Where(h => (!missingOnly.Checked || !index.ContainsKey(h)) && (h.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            index.TryGetValue(h, out var m) && m.Path.Contains(term, StringComparison.OrdinalIgnoreCase))).ToList();
+        SetRows(maps, filtered.Count);
         note.Text = root == null ? T("Нажми «Обновить» для выбора osu!stable.", "Refresh to select osu!stable.") :
             T("Коллекций: ", "Collections: ") + snapshot.Entries.Count + T("   ·   Видно карт: ", "   ·   Maps shown: ") + filtered.Count + " / " + all.Count;
     }
@@ -152,8 +161,8 @@ internal sealed class ManagerPage : UserControl
         }
         if (!Confirm(this, summary + "\n" + T("Изменится collection.db. Предыдущая версия сохраняется в .bak. Файлы Songs остаются на диске.", "Updates collection.db and backs up its previous version. Song files stay on disk."))) return;
         var before = snapshot; string currentRoot = root;
-        Enabled = false;
+        Enabled = false; loading = true;
         try { await Task.Run(() => CollectionStore.ReplaceSnapshot(currentRoot, before, doc)); snapshot = doc; ShowGroups(); }
-        finally { Enabled = true; }
+        finally { loading = false; if (!IsDisposed) Enabled = true; }
     }
 }

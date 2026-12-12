@@ -13,13 +13,16 @@ internal sealed class BatchPlan
     public string Id = Guid.NewGuid().ToString("N"), Name = "", Stage = "", Source = "", Root = "", Destination = "", Collection = "", State = "Queued";
     public List<Chart> Maps = new();
 
+    public PoolSnapshot Snapshot;
+    internal SyncRequest Update; // A destructive choice never survives a retry or restart.
     public string Receipt = "", Message = "";
     public List<int> FailedSets = new();
+    internal bool ExplicitRetry;
     internal string PathName => Path.Combine(AppPaths.Root, "Jobs", Id + ".json");
     internal void Save() => AppPaths.Save(PathName, this);
     internal BatchPlan RetryWith(IEnumerable<Chart> maps) => new()
     {
-        Name = Name, Stage = Stage, Source = Source, Root = Root, Destination = Destination, Collection = Collection, Maps = maps.ToList()
+        ExplicitRetry = true, Name = Name, Stage = Stage, Source = Source, Root = Root, Destination = Destination, Collection = Collection, Maps = maps.ToList()
     };
     public override string ToString() => Name + "  ·  " + Stage + "  ·  " + UiText.State(State);
 }
@@ -28,6 +31,9 @@ internal static class Jobs
     internal static BatchPlan Active { get; private set; }
     internal static DownloadControl Control { get; private set; }
     static readonly Dictionary<string, CancellationTokenSource> pending = new();
+    static readonly Dictionary<string, string> scheduled = new();
+    static string Identity(BatchPlan plan) => string.Join("\0", plan.Root.ToUpperInvariant(), plan.Destination.ToUpperInvariant(),
+        plan.Collection, string.Join(",", plan.Maps.Select(m => m.Key).Distinct().Order()));
     internal static string ProgressText = "";
     internal static event Action Changed;
     static readonly SemaphoreSlim gate = new(1, 1);
@@ -65,11 +71,13 @@ internal static class Jobs
     {
         assertClosed ??= Stable.Closed;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+        string identity = Identity(plan);
         bool queued, acquired = false;
         lock (pending)
         {
             queued = pending.Count > 0;
-            if (!pending.TryAdd(plan.Id, request)) throw new InvalidOperationException(T("Задание уже в очереди.", "Job is already queued."));
+            if ((!plan.ExplicitRetry && scheduled.ContainsValue(identity)) || !pending.TryAdd(plan.Id, request)) throw new InvalidOperationException(T("Задание уже в очереди.", "Job is already queued."));
+            scheduled.Add(plan.Id, identity);
         }
         try
         {
@@ -87,29 +95,28 @@ internal static class Jobs
             var settings = AppSettings.Current;
             if (plan.Root.Length > 0) assertClosed();
             var local = inventory ?? (plan.Root.Length > 0 ? await Task.Run(() => LocalInventory.Scan(Stable.Songs(plan.Root), ct, _ => { }), ct) : new LocalInventory());
-            var watch = System.Diagnostics.Stopwatch.StartNew();
             var progress = new Progress<TransferProgress>(p =>
             {
                 if (Active != plan) return;
-                ProgressText = p.Done + "/" + p.Total + " · " + (p.Bytes / 1048576d).ToString("0.0") + " MiB · " + (p.Bytes / 1048576d / Math.Max(1, watch.Elapsed.TotalSeconds)).ToString("0.0") + " MiB/s · " + p.Message;
+                ProgressText = p.Summary;
                 extra?.Report(p); Changed?.Invoke();
             });
-            var receipt = await Task.Run(() => new InstallEngine(settings, assertClosed: assertClosed).Run(pool, stage, plan.Maps, plan.Root, plan.Destination, plan.Collection, local, Control, ct, progress, plan.Id));
+            var receipt = await Task.Run(() => new InstallEngine(settings, assertClosed: assertClosed).Run(pool, stage, plan.Maps, plan.Root, plan.Destination, plan.Collection, local, Control, ct, progress, plan.Id, plan.Snapshot, plan.Update));
             plan.Receipt = receipt.Id; plan.State = receipt.State; plan.FailedSets = receipt.FailedSets;
             plan.Message = T("Установленных папок: ", "Installed folders: ") + receipt.Folders.Count(f => Directory.Exists(f.Path)) +
                 T(" · коллекция записана: ", " · collection committed: ") + (receipt.CollectionCommitted ? T("да", "yes") : T("нет", "no"));
-            try { await Task.Run(() => AppPaths.CleanCache((long)settings.CacheLimitGB * 1024 * 1024 * 1024)); } catch (IOException ex) { CrashLog.Write(ex); }
+            try { await Task.Run(() => AppPaths.CleanCache((long)settings.CacheLimitGB * 1024 * 1024 * 1024)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CrashLog.Write(ex); }
             return receipt;
         }
         catch (OperationCanceledException) { plan.State = "Cancelled"; plan.Message = T("Операция отменена до установки.", "Cancelled before installation."); throw; }
-        catch (Exception ex) { plan.State = "Interrupted"; plan.Message = ex.Message; throw; }
+        catch (Exception ex) { plan.State = "Interrupted"; plan.Message = Problem(ex); throw; }
         finally
         {
             try { await Task.Run(plan.Save); }
             finally
             {
                 if (acquired) { Active = null; Control = null; gate.Release(); }
-                lock (pending) pending.Remove(plan.Id);
+                lock (pending) { pending.Remove(plan.Id); scheduled.Remove(plan.Id); }
                 ListChanged();
             }
         }
@@ -126,7 +133,7 @@ internal sealed class DownloadsPage : UserControl
     {
         Dock = DockStyle.Fill;
         var page = Page(); Controls.Add(page);
-        Add(page, DeskUI.Text(T("Загрузки", "Downloads"), 23));
+        Add(page, DeskUI.Text(T("Загрузки", "Downloads"), Design.Heading));
         StyleList(list); Add(page, list, true); Add(page, details);
         pause = Button(T("Пауза / продолжить", "Pause / resume"), Jobs.Pause);
         cancel = Button(T("Отменить задание", "Cancel job"), () => Jobs.Cancel(Selected?.Id));
@@ -139,15 +146,17 @@ internal sealed class DownloadsPage : UserControl
             if (r == null) { DarkForm.ShowMessage(FindForm(), UiText.State(Selected.State) + "\n" + Selected.Message); return; }
             var selectedMaps = Selected.Maps; int withHash = selectedMaps.Count(m => !string.IsNullOrEmpty(m.Checksum));
             string description = T("MD5 источника: ", "Source MD5 supplied: ") + withHash + "/" + selectedMaps.Count + "\n" + r.Pool + " / " + r.Stage + "\n" + r.Source + "\n" + r.Collection + "\n" + UiText.State(r.State) + "\n" +
-                T("Папки в Songs: ", "Folders in Songs: ") + r.Folders.Count(f => Directory.Exists(f.Path)) + "\n" + T("Коллекция записана: ", "Collection committed: ") + r.CollectionCommitted +
+                T("Папки в Songs: ", "Folders in Songs: ") + r.Folders.Count(f => Directory.Exists(f.Path)) + "\n" + T("Коллекция записана: ", "Collection committed: ") + (r.CollectionCommitted ? T("да","yes") : T("нет","no")) +
                 "\n" + T("Ошибки: ", "Errors: ") + r.Failed + "\n" + string.Join("\n", r.Errors.Take(25)) + "\n" + string.Join("\n", r.Staging.Where(Directory.Exists)) + "\n" + r.Log;
             DarkForm.ShowMessage(FindForm(), description);
         });
         Add(page, Row(pause, cancel, retry, undo, info)); list.SelectedIndexChanged += (s, e) => UpdateState();
+        FitGridPage(page, list, true);
         VisibleChanged += (s, e) => { if (Visible) RefreshList(); };
         Jobs.Changed += Changed; Disposed += (s, e) => Jobs.Changed -= Changed;
         RefreshList();
     }
+    internal void ApplyLanguage() { list.Refresh(); UpdateState(); }
     void Changed() { if (!Visible) return; if (lastRevision != Jobs.Revision) RefreshList(); else UpdateState(); }
     int generation;
     internal void SelectJob(string id) { if (id != null) RefreshList(id); }
@@ -155,7 +164,7 @@ internal sealed class DownloadsPage : UserControl
     {
         int request = ++generation; string id = preferredId ?? Selected?.Id; lastRevision = Jobs.Revision;
         List<BatchPlan> history;
-        try { history = await Task.Run(() => Jobs.Read()); } catch (Exception ex) { if (!IsDisposed) details.Text = ex.Message; return; }
+        try { history = await Task.Run(() => Jobs.Read()); } catch (Exception ex) { if (!IsDisposed) details.Text = Problem(ex); return; }
         if (IsDisposed || request != generation) return;
         list.Items.Clear(); foreach (var plan in history) list.Items.Add(plan);
         int i = list.Items.Cast<BatchPlan>().ToList().FindIndex(p => p.Id == id);

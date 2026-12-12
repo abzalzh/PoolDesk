@@ -10,7 +10,7 @@ internal class Preferences : DarkForm
 {
     readonly ListBox categories = new() { Dock = DockStyle.Fill, IntegralHeight = false, AccessibleName = T("Раздел настроек", "Settings category") };
     readonly Panel content = new() { Dock = DockStyle.Fill };
-    readonly AppSettings settings = AppSettings.Current;
+    readonly AppSettings settings = AppSettings.Current.Copy();
     TableLayoutPanel section;
     internal Preferences()
     {
@@ -28,7 +28,7 @@ internal class Preferences : DarkForm
         var theme = DeskUI.Combo(Shell.ThemeLabels()); theme.SelectedIndex = Array.IndexOf(Palette.Themes, settings.Theme); Field(T("Тема приложения", "Theme"), theme);
         var geometry = Check(T("Треугольники на фоне", "Background triangles"), settings.Geometry);
         var motion = Check(T("Анимации меню и фона", "Menu and background motion"), settings.Motion);
-        var language = DeskUI.Combo("Русский", "English"); language.SelectedIndex = L.English ? 1 : 0; Field(T("Язык после перезапуска", "Language after restart"), language);
+        var language = DeskUI.Combo("Русский", "English"); language.SelectedIndex = L.English ? 1 : 0; Field(T("Язык", "Language"), language);
         var sound = Check(T("Звуки завершения и ошибок", "Completion and error sounds"), settings.Sounds);
         Category("osu!stable");
         var path = Input("osu!.exe"); path.Text = settings.OsuFolder; Field(T("Папка игры", "Game directory"), path);
@@ -64,8 +64,10 @@ internal class Preferences : DarkForm
             if (string.IsNullOrWhiteSpace(pattern.Text)) throw new IOException(T("Введи шаблон имени.", "Enter a name template."));
             settings.NamePattern = pattern.Text.Trim(); settings.OsuFolder = osu; settings.Theme = Palette.Themes[theme.SelectedIndex]; settings.Geometry = geometry.Checked; settings.Motion = motion.Checked;
             settings.BackupCount = (int)copies.Value; settings.ParallelDownloads = (int)workers.Value; settings.Attempts = (int)attempts.Value; settings.CacheLimitGB = (int)cache.Value;
-            settings.IncludeVideo = video.Checked; settings.Sounds = sound.Checked; settings.Mirrors = mirrors.Items.Cast<string>().ToList(); settings.Save();
-            bool old = L.English; try { L.English = language.SelectedIndex == 1; if (!L.Save()) throw new IOException("Could not save language."); } finally { L.English = old; }
+            settings.IncludeVideo = video.Checked; settings.Sounds = sound.Checked; settings.Mirrors = mirrors.Items.Cast<string>().ToList();
+            settings.Language = language.SelectedIndex == 1 ? "en" : "ru";
+            settings.Apply();
+            L.Load();
             DialogResult = DialogResult.OK;
         }, true);
         var close = Button(T("Отмена", "Cancel"), () => DialogResult = DialogResult.Cancel);
@@ -81,7 +83,22 @@ internal class Preferences : DarkForm
         section.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43)); section.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 57));
         tab.Controls.Add(section); var heading = DeskUI.Text(name, 16); Add(section, heading); section.SetColumnSpan(heading, 2);
     }
-    void Field(string caption, Control c) { int row = section.RowStyles.Count; section.RowCount = row + 1; section.RowStyles.Add(new RowStyle(SizeType.AutoSize)); section.Controls.Add(DeskUI.Text(caption), 0, row); c.Dock = DockStyle.Fill; section.Controls.Add(c, 1, row); }
+    void Field(string caption, Control c)
+    {
+        int row = section.RowStyles.Count;
+        section.RowCount = row + 1;
+        section.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        c.Dock = DockStyle.Fill;
+        if (caption.Length == 0)
+        {
+            section.Controls.Add(c, 0, row);
+            section.SetColumnSpan(c, 2);
+            if (c is Button) c.Anchor = AnchorStyles.Right;
+            return;
+        }
+        section.Controls.Add(DeskUI.Text(caption), 0, row);
+        section.Controls.Add(c, 1, row);
+    }
     CheckBox Check(string caption, bool value) { var c = new CheckBox { Text = caption, AutoSize = true, Checked = value }; Field("", c); return c; }
     NumericUpDown Number(string caption, int value, int min, int max) { var c = new NumericUpDown { Maximum = max, Minimum = min, Value = value }; Field(caption, c); return c; }
 }

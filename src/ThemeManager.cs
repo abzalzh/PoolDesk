@@ -20,14 +20,21 @@ internal sealed class Palette {
         if (code.StartsWith("HD")) return Warning;
         if (code.StartsWith("HR")) return this == Light ? Color.FromArgb(139, 52, 78) : Color.FromArgb(244, 169, 189);
         if (code.StartsWith("NM")) return this == Light ? Color.FromArgb(32, 96, 92) : Color.FromArgb(146, 216, 204);
+        if (code.StartsWith("DT")) return this == Light ? Color.FromArgb(37,79,140) : Color.FromArgb(151,201,255);
+        if (code.StartsWith("FM")) return this == Light ? Color.FromArgb(59,102,39) : Color.FromArgb(178,222,141);
+        if (code.StartsWith("TB")) return this == Light ? Color.FromArgb(134,65,16) : Color.FromArgb(255,180,122);
         return Accent;
     }
+    static Palette system;
+    internal static void RefreshSystem() => system = null;
     internal static Palette Current {
         get {
             var theme=AppSettings.Current.Theme;
             if(theme=="System") {
+                if (system != null) return system;
                 try { theme=Convert.ToInt32(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==1?"Light":"Dark"; }
                 catch { theme="Dark"; }
+                system = theme == "Light" ? Light : Dark;
             }
             return theme=="Light"?Light:theme=="Purple"?Purple:Dark;
         }
@@ -35,7 +42,7 @@ internal sealed class Palette {
 }
 internal enum Tone { Canvas, Surface, Raised, Accent, Muted, Warning }
 internal static class ThemeManager {
-    sealed class Role { public Tone Value; }
+    sealed class Role { public Tone Value; public ControlChrome Chrome; }
     static readonly ConditionalWeakTable<Control,Role> roles=new();
     internal static T Mark<T>(T c,Tone tone) where T:Control { roles.GetOrCreateValue(c).Value=tone; return c; }
     static Tone Initial(Control c) {
@@ -47,7 +54,11 @@ internal static class ThemeManager {
     internal static void Apply(Control root,bool light) => Apply(root,light ? Palette.Light : Palette.Current);
     internal static void Apply(Control root) => Apply(root,Palette.Current);
     internal static void Apply(Control c,Palette p) {
-        var role=roles.GetValue(c,x=>new Role{Value=Initial(x)}).Value;
+        var style=roles.GetValue(c,x=>new Role{Value=Initial(x)});
+        var role=style.Value;
+        if (c is TextBox input) input.BorderStyle=BorderStyle.FixedSingle;
+        if (c is ComboBox box) box.FlatStyle=FlatStyle.Flat;
+        if (c is TextBox or ComboBox or ScrollBar or NumericUpDown or ScrollableControl { AutoScroll: true } and not Form) style.Chrome ??= new ControlChrome(c);
         Color bg=role switch { Tone.Accent=>p.Accent,Tone.Raised=>p.Raised,Tone.Surface=>p.Surface,_=>p.Canvas };
         Color fg=role switch { Tone.Accent=>p.OnAccent,Tone.Muted=>p.Muted,Tone.Warning=>p.Warning,_=>p.Text };
         c.BackColor=c is Label or CheckBox ? c.Parent?.BackColor??bg : bg;
@@ -56,21 +67,18 @@ internal static class ThemeManager {
         if(c is LinkLabel link) { link.LinkColor=p.Accent; link.ActiveLinkColor=p.Text; link.VisitedLinkColor=p.Accent; }
         if(c is Button b) {
             b.UseVisualStyleBackColor=false; b.FlatStyle=FlatStyle.Flat; b.FlatAppearance.BorderColor=role==Tone.Accent?p.Accent:p.Stroke;
-            b.FlatAppearance.MouseOverBackColor=role==Tone.Accent?p.Accent:p.Selected; b.FlatAppearance.MouseDownBackColor=b.FlatAppearance.MouseOverBackColor;
+            b.FlatAppearance.MouseOverBackColor=Design.Hover(p, role==Tone.Accent); b.FlatAppearance.MouseDownBackColor=role==Tone.Accent?p.Accent:p.Raised;
         }
         if(c is DataGridView g) {
             g.EnableHeadersVisualStyles=false; g.BackgroundColor=p.Surface; g.GridColor=p.Stroke;
-            g.DefaultCellStyle.BackColor=p.Surface; g.DefaultCellStyle.ForeColor=p.Text;
-            g.DefaultCellStyle.SelectionBackColor=p.Selected; g.DefaultCellStyle.SelectionForeColor=p.Text;
+            // The getter can return a merged style rather than the stored instance.
+            g.DefaultCellStyle = new DataGridViewCellStyle(g.DefaultCellStyle) {
+                BackColor=p.Surface, ForeColor=p.Text, SelectionBackColor=p.Selected, SelectionForeColor=p.Text
+            };
             g.AlternatingRowsDefaultCellStyle.BackColor=p.Raised; g.AlternatingRowsDefaultCellStyle.ForeColor=p.Text;
             g.ColumnHeadersDefaultCellStyle.BackColor=p.Raised; g.ColumnHeadersDefaultCellStyle.ForeColor=p.Muted;
             g.ColumnHeadersDefaultCellStyle.SelectionBackColor=p.Raised; g.ColumnHeadersDefaultCellStyle.SelectionForeColor=p.Text;
             foreach(DataGridViewColumn col in g.Columns) if(!col.DefaultCellStyle.ForeColor.IsEmpty) col.DefaultCellStyle.ForeColor=p.Accent;
-            if(!g.VirtualMode) foreach(DataGridViewRow row in g.Rows) if(row.Tag is Chart chart) {
-                row.DefaultCellStyle.ForeColor=chart.Available?p.Text:p.Warning;
-                row.Cells[0].Style.ForeColor=p.SlotInk(chart.Slot);
-                row.Cells[0].Style.SelectionForeColor=p.SlotInk(chart.Slot);
-            }
         }
         foreach(Control child in c.Controls) Apply(child,p);
         c.Invalidate();

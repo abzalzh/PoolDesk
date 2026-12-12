@@ -15,7 +15,13 @@ using System.Reflection;
 partial class TestRunner {
  static int passed; static string root;
  static void Check(bool yes,string text) { if(!yes) throw new Exception(text); }
- static void Test(string name,Action test) { test(); passed++; Console.WriteLine("PASS "+name); }
+ static void Test(string name,Action test) {
+  using var timeout = new System.Threading.Timer(_ => {
+    Console.Error.WriteLine("TIMEOUT " + name);
+    Environment.Exit(2);
+  }, null, TimeSpan.FromSeconds(name.StartsWith("live Collector") ? 300 : 90), Timeout.InfiniteTimeSpan);
+  test(); passed++; Console.WriteLine("PASS "+name);
+ }
  static void Fails(Action test) { bool failed=false; try { test(); } catch { failed=true; } Check(failed,"Expected failure"); }
  static string Dir(string name) { string p=Path.Combine(root,name); Directory.CreateDirectory(p); return p; }
  static Action FixtureGuard(string dir) => () => Check(AppPaths.Inside(dir, root) && new FileInfo(Path.Combine(dir, "osu!.exe")).Length == 0, "Expected an isolated test game");
@@ -64,7 +70,8 @@ partial class TestRunner {
    });
    Test("modified installed folder preserved",()=> { string songs=Dir("modified"),a=Path.Combine(root,"safe.osz"); File.WriteAllBytes(a,Zip(1)); var receipt=new InstallReceipt(); var folder=InstallHistory.Extract(a,songs,1,new List<Chart>{Chart(1)},receipt,CancellationToken.None,()=>{}); InstallHistory.VerifyOwned(folder,songs); File.AppendAllText(Path.Combine(folder.Path,"map.osu"),"changed"); Fails(()=>InstallHistory.VerifyOwned(folder,songs)); Check(Directory.Exists(folder.Path),"deleted modified"); });
    Test("parallel worker limit",()=> { int active=0,max=0; object gate=new object(); var h=new Handler{Send=async r=> { int n=Interlocked.Increment(ref active); lock(gate) max=Math.Max(max,n); await Task.Delay(40); Interlocked.Decrement(ref active); return Reply(Zip(int.Parse(r.RequestUri.Segments.Last()))); }}; var stage=new Stage{Name="parallel",Maps=Enumerable.Range(10,8).Select(Chart).ToList()}; Run(new InstallEngine(new AppSettings{ParallelDownloads=3,Attempts=1},Queue(h),()=>{}).Run(new Pool{Name="parallel"},stage,stage.Maps,"",Dir("parallel"),"",new LocalInventory(),new DownloadControl(),CancellationToken.None,null)); Check(max==3,"parallel limit "+max); });
-   Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles();
+   Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+   Application.SetHighDpiMode(args.Contains("--dpi96") ? HighDpiMode.DpiUnaware : HighDpiMode.PerMonitorV2); Application.EnableVisualStyles();
    Test("borderless window / RU EN / light theme / render",()=> {
     using(var w=new Window()) { w.StartPosition=FormStartPosition.Manual; w.Location=new Point(-16000,-16000); w.Show(); Application.DoEvents(); Check(w.FormBorderStyle==FormBorderStyle.None,"frame");
      var pool=new Pool{Name="Preview Pool"}; var stage=new Stage{Name="Qualifiers",Maps=Enumerable.Range(1,12).Select(i=>new Chart{Id=i,Set=i,Slot=(i<5?"NM":i<9?"HD":"DT")+i,Song="PoolDesk — Interface preview",Difficulty="Expert",Creator="PoolDesk",Mode="osu",Status="Demo",CS=4,AR=9,OD=8,HP=5,BPM=180,Length=125,BaseStars=4.75,ModStars=i<9?4.75:6.80}).ToList()}; pool.Stages.Add(stage);
@@ -125,7 +132,26 @@ partial class TestRunner {
     cancelTimer.Tick+=(s,e)=> {cancelTimer.Stop();Application.OpenForms.Cast<Form>().Last().DialogResult=DialogResult.Cancel;};
     cancelTimer.Start(); Check(Choice.CollectionName(null,"Pool · NM2",2)==null,"cancel accepted");
    });
-   WorkspaceCases(args.Contains("--live")); FeatureCases(); ReleaseCases(); Console.WriteLine("PASS TOTAL: "+passed); return 0;
+   // DoEvents alone can uninstall the UI synchronization context between test windows.
+   // Use the same WinForms message loop as the app for all asynchronous UI scenarios.
+   Control.CheckForIllegalCrossThreadCalls = true;
+   Exception failure = null;
+   void RunWorkspace()
+   {
+       try
+       {
+           WorkspaceCases(args.Contains("--live")); FeatureCases(); ReleaseCases(); PolishCases();
+           ReliabilityCases(); ScoreCases(); SyncCases(); InterfaceCases();
+       }
+       catch (Exception error) { failure = error; }
+       finally { Application.ExitThread(); }
+   }
+   using var dispatcher = new Control();
+   dispatcher.CreateControl();
+   dispatcher.BeginInvoke((Action)RunWorkspace);
+   Application.Run();
+   if (failure != null) throw new Exception("Workspace tests failed", failure);
+   Console.WriteLine("PASS TOTAL: "+passed); return 0;
   } catch(Exception ex) { Console.Error.WriteLine(ex); return 1; }
  }
 }

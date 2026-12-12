@@ -12,6 +12,9 @@ class InstallReceipt {
     public string Id=Guid.NewGuid().ToString("N"); public DateTime Date=DateTime.UtcNow;
     public string Pool="",Stage="",Source="",Root="",Songs="",Collection="",State="Running",Log="";
     public string JobId="";
+    public PoolSnapshot Snapshot;
+    public List<string> RemovedHashes = new();
+    public List<int> RemovedPositions = new();
     public List<int> FailedSets=new();
     public bool CollectionCreated,CollectionCommitted,Undone;
     public string CollectionBefore="",CollectionAfter="";
@@ -28,13 +31,21 @@ static class InstallHistory {
     internal static List<InstallReceipt> ReadAll() {
         var result=new List<InstallReceipt>(); if(!Directory.Exists(AppPaths.History)) return result;
         foreach(string file in Directory.EnumerateFiles(AppPaths.History,"*.json")) {
-            try { var entry=AppPaths.Load<InstallReceipt>(file); if(entry.Id==System.IO.Path.GetFileNameWithoutExtension(file)) result.Add(entry); } catch { }
+            try {
+                var entry = AppPaths.Load<InstallReceipt>(file);
+                if (Guid.TryParseExact(entry.Id, "N", out _) && entry.Id == Path.GetFileNameWithoutExtension(file)
+                    && entry.Hashes != null && entry.Folders != null && entry.AddedHashes != null && entry.RemovedHashes != null)
+                {
+                    if (entry.State == "Running" && !Jobs.IsPending(entry.JobId)) entry.State = "Interrupted";
+                    result.Add(entry);
+                }
+            } catch (Exception ex) { CrashLog.Write(ex); }
         }
         return result.OrderByDescending(x=>x.Date).ToList();
     }
     internal static string Sha(string path) { using(var s=File.OpenRead(path)) return Convert.ToHexString(SHA256.HashData(s)); }
     internal static string DbSha(string root) { string file=System.IO.Path.Combine(root,"collection.db"); return File.Exists(file)?Sha(file):""; }
-    internal static OwnedFolder Extract(string archive,string songs,int set,List<Chart> requested,InstallReceipt receipt,CancellationToken token,Action assertClosed=null,Dictionary<int,string> verified=null) {
+    internal static OwnedFolder Extract(string archive,string songs,int set,List<Chart> requested,InstallReceipt receipt,CancellationToken token,Action assertClosed=null,Dictionary<int,string> verified=null,bool includeVideo=true) {
         assertClosed=assertClosed??Stable.Closed;
         string name="PoolDesk-"+set+"-"+Guid.NewGuid().ToString("N");
         string final=System.IO.Path.Combine(songs,name);
@@ -54,7 +65,7 @@ static class InstallHistory {
                 foreach(var entry in zip.Entries) {
                     token.ThrowIfCancellationRequested();
                     string relative=entry.FullName.Replace('/',System.IO.Path.DirectorySeparatorChar);
-                    if(string.IsNullOrEmpty(entry.Name)) continue;
+                    if(string.IsNullOrEmpty(entry.Name) || (!includeVideo && DownloadQueue.VideoExtensions.Contains(Path.GetExtension(entry.Name)))) continue;
                     string dest=System.IO.Path.GetFullPath(System.IO.Path.Combine(stage,relative));
                     if(!AppPaths.Inside(dest,stage) || relative.Split(System.IO.Path.DirectorySeparatorChar).Any(x=>x==".."||x=="."||x.Contains(':')||x.TrimEnd(' ','.')!=x) || ((entry.ExternalAttributes>>16)&0xf000)==0xa000)
                         throw new InvalidDataException("Unsafe archive path: "+entry.FullName);
@@ -65,9 +76,9 @@ static class InstallHistory {
                     if(beatmap) {
                         if(entry.Length>8*1024*1024) throw new InvalidDataException("Beatmap exceeds 8 MiB.");
                         using(var memory=new MemoryStream()) { InputPolicy.CopyEntry(entry,memory,token); mapData=memory.ToArray(); }
-                        if(!wanted.Contains(LocalInventory.Id(mapData))) continue;
-                        string actual=LocalInventory.Md5(mapData);
                         int mapId=LocalInventory.Id(mapData);
+                        if(!wanted.Contains(mapId)) continue;
+                        string actual=LocalInventory.Md5(mapData);
                         if((verified!=null&&(!verified.TryGetValue(mapId,out var knownHash)||actual!=knownHash)) || requested.Any(m=>m.Id==mapId && !string.IsNullOrEmpty(m.Checksum) && !actual.Equals(m.Checksum,StringComparison.OrdinalIgnoreCase)) || folder.Hashes.Contains(actual))
                             throw new InvalidDataException("Staged difficulty does not match the selection.");
                         folder.Hashes.Add(actual);
@@ -89,6 +100,7 @@ static class InstallHistory {
     }
     internal static List<string> Undo(InstallReceipt receipt,bool deleteMaps,int backups,Action assertClosed=null) {
         assertClosed=assertClosed??Stable.Closed; assertClosed(); var warnings=new List<string>();
+        if (receipt.Undone) return warnings;
         var others=ReadAll().Where(x=>x.Id!=receipt.Id&&!x.Undone&&String.Equals(x.Root,receipt.Root,StringComparison.OrdinalIgnoreCase)).ToList();
         var shared=new HashSet<string>(others.Where(x=>x.Collection==receipt.Collection).SelectMany(x=>x.Hashes),StringComparer.OrdinalIgnoreCase);
         bool pending= !receipt.CollectionCommitted && receipt.CollectionAfter!="";
@@ -96,9 +108,17 @@ static class InstallHistory {
         if(!receipt.Undone && (receipt.CollectionCommitted || pending&&DbSha(receipt.Root)==receipt.CollectionAfter)) {
             CollectionStore.Mutate(receipt.Root,backups,doc=>{
                 var actual=Convert.ToHexString(SHA256.HashData(CollectionStore.Write(doc)));
-                if(actual!=receipt.CollectionAfter && (receipt.AddedHashes.Any()||receipt.CollectionCreated))
+                if(actual!=receipt.CollectionAfter && (receipt.AddedHashes.Any()||receipt.RemovedHashes.Any()||receipt.CollectionCreated))
                     throw new IOException(UiText.Pick("После установки коллекции менялись. Откат остановлен. Проверь текущую коллекцию в менеджере.","Collections changed since installation. Rollback stopped. Inspect current membership in Collection Manager."));
                 CollectionStore.RemoveAdded(doc,receipt.Collection,receipt.AddedHashes.Where(x=>!shared.Contains(x)),receipt.CollectionCreated);
+                if (receipt.RemovedHashes.Count > 0)
+                {
+                    var entry = doc.Entries.Single(g => g.Name == receipt.Collection);
+                    if (receipt.RemovedPositions?.Count != receipt.RemovedHashes.Count)
+                        throw new InvalidDataException("Missing original positions in installation history.");
+                    for (int i = 0; i < receipt.RemovedHashes.Count; i++)
+                        entry.Hashes.Insert(receipt.RemovedPositions[i], receipt.RemovedHashes[i]);
+                }
             },null,assertClosed);
         }
         // Pass ownership to surviving installs before marking this receipt removed.
@@ -119,15 +139,17 @@ static class InstallHistory {
             foreach(var folder in receipt.Folders) {
                 try {
                     if(!Directory.Exists(folder.Path)) continue;
-                    if(folder.Hashes.Any(needed.Contains)) { warnings.Add("Shared maps kept: "+folder.Path); continue; }
+                    if(folder.Hashes.Any(needed.Contains)) { warnings.Add(UiText.Pick("Сохранены общие карты: ", "Shared maps kept: ")+folder.Path); continue; }
                     VerifyOwned(folder,receipt.Songs); assertClosed(); Directory.Delete(folder.Path,true);
-                } catch(Exception ex) { warnings.Add(ex.Message); }
+                } catch(Exception ex) { warnings.Add(DeskUI.Problem(ex)); }
             }
         }
         return warnings;
     }
     internal static void VerifyOwned(OwnedFolder folder,string songs) {
-        if(!AppPaths.Inside(folder.Path,songs) || !System.IO.Path.GetFileName(folder.Path).StartsWith("PoolDesk-",StringComparison.Ordinal) || (File.GetAttributes(folder.Path)&FileAttributes.ReparsePoint)!=0)
+        if(!string.Equals(Path.GetDirectoryName(Path.GetFullPath(folder.Path)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(songs)), StringComparison.OrdinalIgnoreCase)
+            || !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(folder.Path), @"^PoolDesk-[0-9]+-[a-fA-F0-9]{32}$")
+            || !AppPaths.Inside(folder.Path,songs) || !System.IO.Path.GetFileName(folder.Path).StartsWith("PoolDesk-",StringComparison.Ordinal) || (File.GetAttributes(folder.Path)&FileAttributes.ReparsePoint)!=0)
             throw new IOException("Folder is not owned by PoolDesk: "+folder.Path);
         var files=new List<string>(); var pending=new Stack<string>(); pending.Push(folder.Path);
         while(pending.Count>0) foreach(string entry in Directory.EnumerateFileSystemEntries(pending.Pop())) {
@@ -135,7 +157,7 @@ static class InstallHistory {
             if((attrs&FileAttributes.ReparsePoint)!=0) throw new IOException("Linked directory preserved: "+folder.Path);
             if((attrs&FileAttributes.Directory)!=0) pending.Push(entry); else files.Add(entry);
         }
-        if(files.Count!=folder.Files.Count || folder.Files.Any(x=>!AppPaths.Inside(System.IO.Path.Combine(folder.Path,x.Relative),folder.Path)||!File.Exists(System.IO.Path.Combine(folder.Path,x.Relative))||Sha(System.IO.Path.Combine(folder.Path,x.Relative))!=x.Sha256))
+        if(folder.Files.Count == 0 || folder.Files.Select(f => f.Relative).Distinct(StringComparer.OrdinalIgnoreCase).Count() != folder.Files.Count || files.Count!=folder.Files.Count || folder.Files.Any(x=>!AppPaths.Inside(System.IO.Path.Combine(folder.Path,x.Relative),folder.Path)||!File.Exists(System.IO.Path.Combine(folder.Path,x.Relative))||Sha(System.IO.Path.Combine(folder.Path,x.Relative))!=x.Sha256))
             throw new IOException("Modified folder preserved: "+folder.Path);
     }
 }

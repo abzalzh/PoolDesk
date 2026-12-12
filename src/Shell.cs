@@ -24,7 +24,7 @@ internal sealed class Shell : DarkForm
     readonly HomePage home;
     int current;
     int expandedWidth;
-    readonly System.Windows.Forms.Timer slide = new() { Interval = 16 };
+    readonly System.Windows.Forms.Timer slide = new() { Interval = Design.SlideFrame };
     string[] Names() => new[] { T("Главная", "Home"), T("Скачать коллекцию", "Download collection"), T("Турнирные пулы", "Tournament pools"), T("Менеджер коллекций", "Collection manager"), T("Тренировки", "Training sheets"), T("Загрузки", "Downloads"), T("Настройки", "Settings") };
     internal Shell()
     {
@@ -40,6 +40,11 @@ internal sealed class Shell : DarkForm
             chrome.ColumnStyles.Add(new ColumnStyle(style, style == SizeType.Percent ? 100 : 0));
         chrome.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var brand = DeskUI.Text("PoolDesk", 14); brand.Anchor = section.Anchor = AnchorStyles.Left;
+        section.AutoSize = false;
+        section.AutoEllipsis = true;
+        section.Dock = DockStyle.Fill;
+        section.TextAlign = ContentAlignment.MiddleLeft;
+        chrome.Resize += (_, _) => brand.Visible = chrome.Width >= menu.Width + center.Width + appearance.Width + brand.Width + LogicalToDeviceUnits(190);
         menu.Anchor = appearance.Anchor = center.Anchor = AnchorStyles.Left;
         chrome.Controls.Add(menu, 0, 0); chrome.Controls.Add(brand, 1, 0); chrome.Controls.Add(section, 2, 0); chrome.Controls.Add(center, 3, 0); chrome.Controls.Add(appearance, 4, 0);
         top.Controls.Add(chrome); Body.Controls.Add(host); Body.Controls.Add(rail); Body.Controls.Add(top);
@@ -70,8 +75,17 @@ internal sealed class Shell : DarkForm
                 e.SuppressKeyPress = true;
             }
         };
-        FormClosing += (s, e) => { if (Jobs.Busy || tournament.Working || screens.OfType<CollectionPage>().Any(x => x.Working)) { e.Cancel = true; DarkForm.ShowMessage(this, T("Операция ещё идёт. Открой загрузки для отмены.", "An operation is in progress. Open Downloads to cancel.")); } };
-        FormClosed += (s, e) => { Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
+        FormClosing += (s, e) => {
+            var practice = screens[4] as TrainingPage;
+            if (Jobs.Busy || tournament.Working || practice?.Working == true || screens[1] is CollectionPage { Working: true } || screens[3] is ManagerPage { Working: true })
+            {
+                e.Cancel = true;
+                DarkForm.ShowMessage(this, T("Операция ещё идёт. Дождись окончания или отмени задание в загрузках.", "An operation is in progress. Wait or cancel the job in Downloads."));
+            }
+            else if (practice?.HasUnsaved == true)
+                e.Cancel = !Confirm(this, T("В тренировочных проектах есть несохранённые правки. Закрыть и потерять их?", "Practice projects contain unsaved edits. Close and discard them?"));
+        };
+        FormClosed += (s, e) => { MapActions.Stop(); Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); scrim.Image?.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
         Jobs.Changed += JobChanged; Navigate(0); ThemeManager.Apply(this);
         Shown += async (s, e) => {
             var area = Screen.FromControl(this).WorkingArea;
@@ -81,7 +95,7 @@ internal sealed class Shell : DarkForm
             await RefreshGameStatus();
         };
     }
-    protected override void WndProc(ref Message m) { base.WndProc(ref m); if (m.Msg == 0x001A && IsHandleCreated && AppSettings.Current.Theme == "System") BeginInvoke(new Action(() => { if (!IsDisposed) ApplyTheme(); })); }
+    protected override void WndProc(ref Message m) { base.WndProc(ref m); if (m.Msg == 0x001A && IsHandleCreated && AppSettings.Current.Theme == "System") BeginInvoke(new Action(() => { if (!IsDisposed) { Palette.RefreshSystem(); ApplyTheme(); } })); }
     void OpenRecent(RecentPool item)
     {
         int page = item.PageIndex;
@@ -101,9 +115,55 @@ internal sealed class Shell : DarkForm
     }
     void OpenSettings(bool gameTab)
     {
+        if (Jobs.Busy || tournament.Working || screens[1] is CollectionPage { Working: true } || screens[3] is ManagerPage { Working: true } || screens[4] is TrainingPage { Working: true })
+        {
+            ShowMessage(this, T("Дождись окончания операции перед изменением настроек.", "Wait for the current operation before changing settings."));
+            return;
+        }
         using var settings = new SettingsDialog();
         if (gameTab) settings.SelectGameTab();
-        settings.ShowDialog(this); ApplyTheme(); _ = RefreshGameStatus();
+        bool previous = L.English;
+        string root = AppSettings.Current.OsuFolder;
+        if (settings.ShowDialog(this) != DialogResult.OK) return;
+        if (previous != L.English) ApplyLanguage();
+        if (root != AppSettings.Current.OsuFolder)
+        {
+            tournament.ResetLibrary();
+            (screens[1] as CollectionPage)?.ResetLibrary();
+            (screens[3] as ManagerPage)?.ResetLibrary();
+        }
+        ApplyTheme(); _ = RefreshGameStatus();
+    }
+    internal void ApplyLanguage()
+    {
+        SuspendLayout();
+        try
+        {
+            TranslateControls(this);
+            RefreshChromeLanguage();
+            var names = Names();
+            section.Text = " / " + names[current];
+            center.Text = names[5] + (Jobs.Busy ? "  ●" : "");
+            tooltips.SetToolTip(menu, T("Меню (F10)", "Navigation (F10)"));
+            for (int i = 0; i < names.Length; i++)
+            {
+                shortcuts[i].Text = shortcuts[i].AccessibleName = shortcuts[i].AccessibleDescription = nav[i].Text = names[i];
+                tooltips.SetToolTip(shortcuts[i], names[i]);
+            }
+            tournament.ApplyLanguage();
+            (screens[1] as CollectionPage)?.ApplyLanguage();
+            (screens[3] as ManagerPage)?.ApplyLanguage();
+            (screens[4] as TrainingPage)?.ApplyLanguage();
+            (screens[5] as DownloadsPage)?.ApplyLanguage();
+            home.ApplyLanguage();
+            _ = RefreshGameStatus();
+        }
+        finally { ResumeLayout(true); }
+    }
+    internal void AddToPractice(string stage, Chart map)
+    {
+        Navigate(4);
+        ((TrainingPage)screens[4]).AddChart(stage, map);
     }
     internal void Navigate(int i)
     {
@@ -111,22 +171,23 @@ internal sealed class Shell : DarkForm
         if (i == 6) { OpenSettings(false); return; }
         screens[i] ??= i switch { 1 => new CollectionPage(), 3 => new ManagerPage(), 4 => new TrainingPage(() => tournament.OpenPool), 5 => new DownloadsPage(), _ => throw new ArgumentOutOfRangeException() };
         foreach (var c in screens.Where(c => c != null && c.Parent == host)) c.Visible = false;
-        var next = screens[i]; if (next.Parent == null) { next.Dock = DockStyle.Fill; host.Controls.Add(next); }
+        var next = screens[i]; if (next.Parent == null) { next.Dock = DockStyle.Fill; host.Controls.Add(next); ThemeManager.Apply(next); }
         current = i; next.Visible = true; next.BringToFront(); section.Text = " / " + Names()[i];
         for (int n = 0; n < shortcuts.Length; n++) { shortcuts[n].Current = i == n; shortcuts[n].Invalidate(); }
         if (next is ManagerPage manager) manager.ActivatePage();
-        ThemeManager.Apply(next); next.SelectNextControl(null, true, true, true, true);
+        next.SelectNextControl(null, true, true, true, true);
     }
     void ChooseTheme()
     {
         int n = Choice.Pick(this, T("Тема оформления", "Appearance"), ThemeLabels(), Array.IndexOf(Palette.Themes, AppSettings.Current.Theme));
-        if (n < 0) return; AppSettings.Current.Theme = Palette.Themes[n]; AppSettings.Current.Save(); ApplyTheme();
+        if (n < 0) return; var next = AppSettings.Current.Copy(); next.Theme = Palette.Themes[n]; next.Apply(); ApplyTheme();
     }
     internal static string[] ThemeLabels() => new[] { T("Как в Windows", "System default"), T("Тёмная", "Dark"), T("Светлая", "Light"), T("Фиолетовая", "Purple") };
     void ApplyTheme() { ThemeManager.Apply(this); home.RefreshMotion(); Invalidate(true); }
     int lastJobRevision = -1;
     void JobChanged() {
-        if (IsDisposed || lastJobRevision == Jobs.Revision) return;
+        if (IsDisposed) return;
+        if (lastJobRevision == Jobs.Revision) { if (home.Visible) home.RefreshJob(); return; }
         lastJobRevision = Jobs.Revision; center.Text = Jobs.Busy ? Names()[5] + "  ●" : Names()[5];
         if (home.Visible) _ = home.RefreshRecent();
     }
@@ -168,11 +229,12 @@ internal sealed class Startup : ApplicationContext
         splash = new Form { Text = "PoolDesk", FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterScreen, ClientSize = new Size(360, 176), BackColor = Palette.Dark.Canvas };
         var mark = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.CenterImage, Image = BuildInfo.Logo(64) };
         var status = new Label { Dock = DockStyle.Bottom, Height = 52, Text = "PoolDesk", TextAlign = ContentAlignment.MiddleCenter, ForeColor = Palette.Dark.Text, Font = new Font("Segoe UI Semibold", 13) };
+        splash.Disposed += (_, _) => mark.Image?.Dispose();
         splash.Controls.Add(mark); splash.Controls.Add(status);
         splash.Shown += async (s, e) =>
         {
             try { await Task.Run(() => { AppSettings.Load(); L.Load(); }); var shell = new Shell(); MainForm = shell; shell.Show(); splash.Close(); }
-            catch (Exception ex) { CrashLog.Write(ex); MessageBox.Show(ex.Message, "PoolDesk"); splash.Close(); ExitThread(); }
+            catch (Exception ex) { MessageBox.Show(Problem(ex), "PoolDesk"); splash.Close(); ExitThread(); }
         };
         splash.Show();
     }

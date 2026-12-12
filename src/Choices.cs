@@ -73,8 +73,16 @@ static class Choice {
             bool selected=(e.State&DrawItemState.Selected)!=0;
             using var brush=new SolidBrush(selected?Palette.Current.Selected:list.BackColor);
             e.Graphics.FillRectangle(brush,e.Bounds);
-            TextRenderer.DrawText(e.Graphics,items[e.Index],list.Font,Rectangle.Inflate(e.Bounds,-10,0),selected?Palette.Current.Text:list.ForeColor,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(e.Graphics,items[e.Index],list.Font,Rectangle.Inflate(e.Bounds,-10,0),selected?Palette.Current.Text:list.ForeColor,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         };
+        using var tip = new ToolTip();
+        int hover = -1;
+        list.MouseMove += (_, e) => {
+            int i = list.IndexFromPoint(e.Location);
+            if (hover == i) return;
+            hover = i; tip.SetToolTip(list, i < 0 ? null : items[i]);
+        };
+        form.KeyPreview = true; form.KeyDown += (_, e) => { if(e.KeyCode == Keys.Escape) form.DialogResult = DialogResult.Cancel; };
         list.Items.AddRange(items);
         if(items.Length>0) list.SelectedIndex=Math.Clamp(current,0,items.Length-1);
         var ok=new Button {Text=UiText.Pick("Выбрать","Select"),Dock=DockStyle.Bottom,Height=40,FlatStyle=FlatStyle.Flat,BackColor=Window.Pink,ForeColor=Window.Bg,DialogResult=DialogResult.OK};
@@ -95,7 +103,7 @@ class ReadableButton : Button {
     protected override void OnPaint(PaintEventArgs e) {
         var p=Palette.Current;var g=e.Graphics;g.Clear(Parent?.BackColor??p.Canvas);
         g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        int inset=Math.Max(1,DeviceDpi/96),r=Math.Min(Math.Min(Width,Height)-3,14*DeviceDpi/96);
+        int inset=Math.Max(1,DeviceDpi/96),r=Math.Min(Math.Min(Width,Height)-3,2*Design.Radius*DeviceDpi/96);
         if(r<2)return;
         var rect=new Rectangle(inset,inset,Width-2*inset-1,Height-2*inset-1);
         using var shape=new System.Drawing.Drawing2D.GraphicsPath();
@@ -105,7 +113,7 @@ class ReadableButton : Button {
         using var bg=new SolidBrush(fill.IsEmpty?BackColor:fill);g.FillPath(bg,shape);
         if(FlatAppearance.BorderSize!=0){using var pen=new Pen(Enabled?FlatAppearance.BorderColor:p.Stroke);g.DrawPath(pen,shape);}
         if(NavigationActive){using var rail=new Pen(p.Accent,3*inset);g.DrawLine(rail,rect.X+4,rect.Y+7,rect.X+4,rect.Bottom-7);}
-        var flags=TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|
+        var flags=TextFormatFlags.NoPrefix|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|
             (TextAlign==ContentAlignment.MiddleLeft?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter);
         var textRect=Rectangle.Inflate(rect,-8*inset,-2);
         TextRenderer.DrawText(g,Text,Font,textRect,Enabled?ForeColor:p.Muted,flags);

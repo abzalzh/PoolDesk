@@ -6,7 +6,7 @@ using System.Windows.Forms;
 class DarkForm : Form {
     internal readonly Panel Body = new Panel { Dock = DockStyle.Fill };
     internal readonly FlowLayoutPanel CaptionActions = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-    readonly Label caption = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10,0,0,0) };
+    readonly Label caption = new Label { UseMnemonic = false, AutoEllipsis = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10,0,0,0) };
     readonly CaptionButton minimize = new CaptionButton(0), maximize = new CaptionButton(1), close = new CaptionButton(2);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
@@ -26,7 +26,16 @@ class DarkForm : Form {
         TextChanged += delegate { caption.Text = Text; };
         RefreshChromeLanguage();
     }
-    protected override void OnShown(EventArgs e) {ThemeManager.Apply(this);base.OnShown(e);}
+    protected override void OnShown(EventArgs e) {
+        if (TopLevel) {
+            var area = Screen.FromControl(this).WorkingArea;
+            MinimumSize = new Size(Math.Min(MinimumSize.Width, area.Width), Math.Min(MinimumSize.Height, area.Height));
+            Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            if (StartPosition != FormStartPosition.Manual)
+                Location = new Point(Math.Clamp(Left, area.Left, area.Right - Width), Math.Clamp(Top, area.Top, area.Bottom - Height));
+        }
+        ThemeManager.Apply(this);base.OnShown(e);
+    }
     internal void RefreshChromeLanguage() {
         minimize.AccessibleName = L.T("Свернуть"); maximize.AccessibleName = L.T("Развернуть / восстановить"); close.AccessibleName = L.T("Закрыть");
     }
@@ -75,10 +84,11 @@ class DarkForm : Form {
         using(var dialog=new DarkForm { Text="PoolDesk", Size=new Size(680,360), MinimumSize=new Size(540,280),
             StartPosition=FormStartPosition.CenterParent, Font=new Font("Segoe UI Variable Text",10) }) {
             var text=new RichTextBox { Dock=DockStyle.Fill, ReadOnly=true, DetectUrls=true, BorderStyle=BorderStyle.None,
-                BackColor=Color.FromArgb(25,30,41), ForeColor=Color.FromArgb(237,241,249), Font=dialog.Font, Text=L.Translate(message) };
+                BackColor=Color.FromArgb(25,30,41), ForeColor=Color.FromArgb(237,241,249), Font=dialog.Font, Text=message };
             var ok=new Button { Text=L.T("Хорошо"), Dock=DockStyle.Bottom, Height=42, BackColor=Color.FromArgb(174,158,255), ForeColor=Color.FromArgb(16,19,27), FlatStyle=FlatStyle.Flat };
             ok.FlatAppearance.BorderSize=0; ok.Click+=delegate { dialog.Close(); };
             dialog.Body.Padding=new Padding(16); dialog.Body.Controls.Add(text); dialog.Body.Controls.Add(ok); dialog.AcceptButton=ok; dialog.CancelButton=ok;
+            ThemeManager.Mark(ok, Tone.Accent); ThemeManager.Apply(dialog);
             dialog.ShowDialog(owner);
         }
     }
