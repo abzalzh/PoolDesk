@@ -41,15 +41,15 @@ class DownloadQueue {
         this.client=client??shared;
         if(!this.client.DefaultRequestHeaders.UserAgent.Any()) this.client.DefaultRequestHeaders.UserAgent.ParseAdd("PoolDesk/"+BuildInfo.Version);
     }
-    internal static Dictionary<int,string> Validate(string file,IEnumerable<Chart> requested) {
-        var maps=requested.ToList(); var found=Pool.Inspect(file,maps.Select(m=>m.Id));
+    internal static Dictionary<int,string> Validate(string file,IEnumerable<Chart> requested,CancellationToken token=default) {
+        var maps=requested.ToList(); var found=Pool.Inspect(file,maps.Select(m=>m.Id),token,verifyAssets:true);
         foreach(var map in maps) if(!string.IsNullOrEmpty(map.Checksum) && !String.Equals(map.Checksum,found[map.Id],StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Tournament MD5 is unavailable on this mirror: "+map.Slot+" "+map.Url);
         return found;
     }
     internal async Task<Dictionary<int,string>> Fetch(string destination,int set,List<Chart> maps,AppSettings settings,DownloadControl control,CancellationToken token,Action<long,long,string> progress,Action<string> log) {
         if(File.Exists(destination)) {
-            try { return Validate(destination,maps); }
+            try { return Validate(destination,maps,token); }
             catch(Exception ex) when(ex is IOException or InvalidDataException) {
                 if(!AppPaths.Inside(destination,AppPaths.Cache)) throw new IOException(UiText.Pick("Файл с таким именем уже существует. Выбери другую папку: ","An unrelated file already exists. Choose a different folder: ")+destination,ex);
             }
@@ -66,8 +66,9 @@ class DownloadQueue {
                     using var attemptDeadline=CancellationTokenSource.CreateLinkedTokenSource(token);
                     attemptDeadline.CancelAfter(TimeSpan.FromMinutes(15));
                     await Download(url,destination,control,attemptDeadline.Token,(n,total)=>progress(n,total,mirror));
-                    var found=Validate(destination+".part",maps);
-                    if(!settings.IncludeVideo) StripVideo(destination+".part");
+                    var found=Validate(destination+".part",maps,token);
+                    if(!settings.IncludeVideo) StripVideo(destination+".part",token);
+                    token.ThrowIfCancellationRequested();
                     File.Move(destination+".part",destination,AppPaths.Inside(destination,AppPaths.Cache));
                     if(File.Exists(destination+".part.json")) File.Delete(destination+".part.json");
                     log("VERIFIED set="+set+" mirror="+mirror+" checksums="+maps.Count(m=>!string.IsNullOrEmpty(m.Checksum))+"/"+maps.Count);
@@ -94,7 +95,7 @@ class DownloadQueue {
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }
     internal static readonly HashSet<string> VideoExtensions=new HashSet<string>(StringComparer.OrdinalIgnoreCase){".avi",".mp4",".m4v",".flv",".wmv",".mkv",".mov",".webm",".mpg",".mpeg",".ogv",".3gp"};
-    internal static void StripVideo(string path) {
+    internal static void StripVideo(string path,CancellationToken token=default) {
         string temp=path+"."+Guid.NewGuid().ToString("N")+".filtered";
         try {
             using(var source=InputPolicy.OpenArchive(path)) {
@@ -109,7 +110,7 @@ class DownloadQueue {
                     if(expanded>2L*1024*1024*1024) throw new InvalidDataException("Expanded archive exceeds 2 GiB.");
 
                     using var dest=output.CreateEntry(entry.FullName,System.IO.Compression.CompressionLevel.Fastest).Open();
-                    InputPolicy.CopyEntry(entry,dest);
+                    InputPolicy.CopyEntry(entry,dest,token);
                 }
             }
             File.Move(temp,path,true);

@@ -77,7 +77,7 @@ class InstallEngine {
                             {
                                 await control.Wait(token);
                                 Dictionary<int,string> verified;
-                                try { verified = DownloadQueue.Validate(path, batch); }
+                                try { verified = DownloadQueue.Validate(path, batch, token); }
                                 catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
                                 {
                                     log("LOCAL ARCHIVE rejected: " + ex.Message);
@@ -101,7 +101,7 @@ class InstallEngine {
                             string source=install?target:Path.Combine(AppPaths.Cache,Path.GetFileName(target));
                             Dictionary<int,string> found;
                             if(!install&&File.Exists(target)){
-                                found=DownloadQueue.Validate(target,missing);
+                                found=DownloadQueue.Validate(target,missing,token);
                             } else{
                                 found=await downloads.Fetch(source,group.Key,missing,settings,control,token,(bytes,total,mirror)=>report(group.Key,bytes,total,mirror+" · "+group.First().Song),log);
                                 if(!install&&!string.Equals(Path.GetFullPath(source),Path.GetFullPath(target),StringComparison.OrdinalIgnoreCase))
@@ -125,11 +125,18 @@ class InstallEngine {
                             log("SYNC collection unchanged after partial install");
                             return receipt;
                         }
-                        var latest = InstallHistory.ReadAll().FirstOrDefault(r => !r.Undone && r.State=="Completed" && r.Collection==collection &&
-                            string.Equals(root,r.Root,StringComparison.OrdinalIgnoreCase) && r.Snapshot?.Source == snapshot.Source && r.Snapshot.Scope == snapshot.Scope);
-                        if (latest?.Id != update.PriorId) throw new IOException(UiText.Pick("Версия пула изменилась. Повтори сравнение.", "Pool changed. Compare again."));
                     }
-                    if (install && receipt.Failed == 0) receipt.Snapshot = snapshot;
+                    if (install && snapshot != null && receipt.Failed == 0)
+                    {
+                        var history = InstallHistory.ReadAll();
+                        var latest = history.FirstOrDefault(r => !r.Undone && r.State=="Completed" && r.Collection==collection &&
+                            string.Equals(root,r.Root,StringComparison.OrdinalIgnoreCase) && r.Snapshot?.Source == snapshot.Source && r.Snapshot.Scope == snapshot.Scope);
+                        if (update != null && (latest?.Id != update.PriorId || update.Remove.Intersect(SmartSync.Shared(history, latest), StringComparer.OrdinalIgnoreCase).Any()))
+                            throw new IOException(UiText.Pick("Версия пула изменилась. Повтори сравнение.", "Pool changed. Compare again."));
+                        if (latest?.Snapshot.Owned != null)
+                            snapshot.Owned = latest.Snapshot.Owned.Intersect(snapshot.Entries.Select(e => e.Hash), StringComparer.OrdinalIgnoreCase).ToList();
+                        receipt.Snapshot = snapshot;
+                    }
                     if(install&&!string.IsNullOrWhiteSpace(collection)&&(receipt.Hashes.Count>0 || update?.Remove.Count>0)) {
                         await Task.Run(()=>CollectionStore.Mutate(root,settings.BackupCount,doc=> {
                             receipt.CollectionBefore=InstallHistory.DbSha(root);

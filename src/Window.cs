@@ -585,7 +585,7 @@ class Window : DarkForm {
                     UiText.Pick(" · ошибок: "," · errors: ")+receipt.Failed+" · "+UiText.State(receipt.State);
                 NoticeSound.Play(receipt.Failed>0||receipt.State!="Completed");
                 DarkForm.ShowMessage(this,status.Text+"\n"+string.Join("\n\n",receipt.Errors.Take(20))+"\n"+plan.Message+"\n"+UiText.Pick("Журнал: ","Log: ")+receipt.Log+"\n"+
-                    UiText.Pick("История и удаление пула доступны в меню ☰. После установки открой выбор песни; при необходимости нажми F5.","History and pool removal are in the ☰ menu. After installation open song selection; press F5 if needed."));
+                    UiText.Pick("Для отката открой «Загрузки → История и откат». В osu! открой выбор песни и при необходимости нажми F5.","Use Downloads → History and rollback to undo. Open song selection in osu! and press F5 if needed."));
 
             } finally {
                 bar.Visible=pauseButton.Visible=cancelButton.Visible=false; transferControl?.Resume(); transferCancel.Dispose(); transferCancel=null; transferControl=null;

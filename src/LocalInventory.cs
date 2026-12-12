@@ -92,7 +92,7 @@ class LocalInventory {
             if(path.Contains(".pooldesk-staging",StringComparison.OrdinalIgnoreCase) || path.Contains(".staging"+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)) continue;
             try {
                 if(ext.Equals(".osz",StringComparison.OrdinalIgnoreCase)) {
-                    foreach(var pair in Pool.Inspect(path,Array.Empty<int>())) inventory.Maps.Add(new LocalMap{Id=pair.Key,Hash=pair.Value,Path=path,Length=file.Length,Ticks=file.LastWriteTimeUtc.Ticks});
+                    foreach(var pair in Pool.Inspect(path,Array.Empty<int>(),token)) inventory.Maps.Add(new LocalMap{Id=pair.Key,Hash=pair.Value,Path=path,Length=file.Length,Ticks=file.LastWriteTimeUtc.Ticks});
                 } else {
                     if(file.Length>8*1024*1024) continue;
                     LocalMap old;

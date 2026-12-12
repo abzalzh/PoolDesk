@@ -14,6 +14,7 @@ class InstallReceipt {
     public string JobId="";
     public PoolSnapshot Snapshot;
     public List<string> RemovedHashes = new();
+    public List<int> RemovedPositions = new();
     public List<int> FailedSets=new();
     public bool CollectionCreated,CollectionCommitted,Undone;
     public string CollectionBefore="",CollectionAfter="";
@@ -75,9 +76,9 @@ static class InstallHistory {
                     if(beatmap) {
                         if(entry.Length>8*1024*1024) throw new InvalidDataException("Beatmap exceeds 8 MiB.");
                         using(var memory=new MemoryStream()) { InputPolicy.CopyEntry(entry,memory,token); mapData=memory.ToArray(); }
-                        if(!wanted.Contains(LocalInventory.Id(mapData))) continue;
-                        string actual=LocalInventory.Md5(mapData);
                         int mapId=LocalInventory.Id(mapData);
+                        if(!wanted.Contains(mapId)) continue;
+                        string actual=LocalInventory.Md5(mapData);
                         if((verified!=null&&(!verified.TryGetValue(mapId,out var knownHash)||actual!=knownHash)) || requested.Any(m=>m.Id==mapId && !string.IsNullOrEmpty(m.Checksum) && !actual.Equals(m.Checksum,StringComparison.OrdinalIgnoreCase)) || folder.Hashes.Contains(actual))
                             throw new InvalidDataException("Staged difficulty does not match the selection.");
                         folder.Hashes.Add(actual);
@@ -110,7 +111,14 @@ static class InstallHistory {
                 if(actual!=receipt.CollectionAfter && (receipt.AddedHashes.Any()||receipt.RemovedHashes.Any()||receipt.CollectionCreated))
                     throw new IOException(UiText.Pick("После установки коллекции менялись. Откат остановлен. Проверь текущую коллекцию в менеджере.","Collections changed since installation. Rollback stopped. Inspect current membership in Collection Manager."));
                 CollectionStore.RemoveAdded(doc,receipt.Collection,receipt.AddedHashes.Where(x=>!shared.Contains(x)),receipt.CollectionCreated);
-                if (receipt.RemovedHashes.Count > 0) CollectionStore.Add(doc,receipt.Collection,receipt.RemovedHashes);
+                if (receipt.RemovedHashes.Count > 0)
+                {
+                    var entry = doc.Entries.Single(g => g.Name == receipt.Collection);
+                    if (receipt.RemovedPositions?.Count != receipt.RemovedHashes.Count)
+                        throw new InvalidDataException("Missing original positions in installation history.");
+                    for (int i = 0; i < receipt.RemovedHashes.Count; i++)
+                        entry.Hashes.Insert(receipt.RemovedPositions[i], receipt.RemovedHashes[i]);
+                }
             },null,assertClosed);
         }
         // Pass ownership to surviving installs before marking this receipt removed.
@@ -131,7 +139,7 @@ static class InstallHistory {
             foreach(var folder in receipt.Folders) {
                 try {
                     if(!Directory.Exists(folder.Path)) continue;
-                    if(folder.Hashes.Any(needed.Contains)) { warnings.Add("Shared maps kept: "+folder.Path); continue; }
+                    if(folder.Hashes.Any(needed.Contains)) { warnings.Add(UiText.Pick("Сохранены общие карты: ", "Shared maps kept: ")+folder.Path); continue; }
                     VerifyOwned(folder,receipt.Songs); assertClosed(); Directory.Delete(folder.Path,true);
                 } catch(Exception ex) { warnings.Add(DeskUI.Problem(ex)); }
             }

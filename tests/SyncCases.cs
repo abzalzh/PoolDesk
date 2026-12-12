@@ -37,16 +37,21 @@ partial class TestRunner
                 new InstallEngine(new(), assertClosed:guard).Run(pool,stage,stage.Maps,game,Dir("sync-cache"),"Final",
                     LocalInventory.Scan(songs,default,_=>{}),new(),default,null,snapshot:snapshot,update:update)));
             var initial=Install(PoolSnapshot.Capture(pool));
+            var repeated=Install(PoolSnapshot.Capture(pool));
+            Check(repeated.Snapshot.Owned.ToHashSet().SetEquals(initial.Snapshot.Owned), "repeat forgot ownership");
+            initial=repeated;
             CollectionStore.Mutate(game,3,d=>CollectionStore.Add(d,"Final",new[]{Chart(77).Checksum}),null,guard);
             var before=SmartSync.Latest(pool,game).Single();stage.Maps=new(){Chart(5)};
             var next=PoolSnapshot.Capture(pool);
             var remove=SyncRequest.Candidates(before.Snapshot,next,new[]{ Chart(3).Checksum });
             Check(remove.ToHashSet().SetEquals(new[]{Chart(1).Checksum,Chart(4).Checksum}),"non-owned removals");
             var request=new SyncRequest{PriorId=initial.Id,Before=InstallHistory.DbSha(game),Remove=remove};
+            string originalHash=request.Before;
             var result=Install(next,request);
             bool Has(params int[] ids) => CollectionStore.Load(game).Entries.Single().Hashes.ToHashSet().SetEquals(ids.Select(i=>Chart(i).Checksum));
             Check(Has(2,3,5,77) && Directory.GetFiles(game,"*.bak").Length>0, "sync dropped personal entries");
             InstallHistory.Undo(result,false,3,guard);
+            Check(InstallHistory.DbSha(game)==originalHash, "undo reordered the collection");
             Check(Has(1,2,3,4,77) && Directory.GetFiles(songs,"*.osu").Length==5 && SmartSync.Latest(pool,game).Single().Id==initial.Id, "rollback");
             request.Before="changed";Fails(()=>Install(next,request));Check(Has(1,2,3,4,77),"stale preview modified DB");
         });

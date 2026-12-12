@@ -91,7 +91,12 @@ internal sealed class SyncRequest
         var entry = doc.Entries.SingleOrDefault(g => g.Name == receipt.Collection);
         if (entry == null) throw new IOException(T("Коллекция больше не существует.", "The collection no longer exists."));
         var remove = Remove.Except(receipt.Hashes, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        receipt.RemovedHashes = entry.Hashes.Where(remove.Contains).ToList();
+        for (int index = 0; index < entry.Hashes.Count; index++)
+        {
+            if (!remove.Contains(entry.Hashes[index])) continue;
+            receipt.RemovedHashes.Add(entry.Hashes[index]);
+            receipt.RemovedPositions.Add(index);
+        }
         entry.Hashes.RemoveAll(remove.Contains);
     }
 }
@@ -131,6 +136,12 @@ internal sealed class SyncDialog : DarkForm
 
 internal static class SmartSync
 {
+    internal static IEnumerable<string> Shared(IEnumerable<InstallReceipt> history, InstallReceipt prior) =>
+        history.Where(r => !r.Undone && r.CollectionCommitted && r.Collection == prior.Collection &&
+            string.Equals(r.Root, prior.Root, StringComparison.OrdinalIgnoreCase) &&
+            (r.Snapshot?.Source != prior.Snapshot.Source || r.Snapshot?.Scope != prior.Snapshot.Scope))
+            .SelectMany(r => r.Hashes);
+
     internal static List<InstallReceipt> Latest(Pool source, string root)
     {
         string key = PoolSnapshot.Identity(source);
@@ -160,7 +171,7 @@ internal static class SmartSync
         var diff = old.Compare(next);
         if (diff.Count == 0) { DarkForm.ShowMessage(owner.FindForm(), T("Состав пула не изменился.", "No pool changes.")); return; }
         if (next.Entries.Any(m => !m.Map.Available)) throw new IOException(T("Есть неопределённые карты. Обновление остановлено.", "Unresolved maps prevent a safe update."));
-        var competing = saved.Where(s => s.Id != prior.Id && s.Collection == prior.Collection).SelectMany(s => s.Snapshot.Entries).Select(m => m.Hash);
+        var competing = await Task.Run(() => Shared(InstallHistory.ReadAll(), prior).ToArray());
         var candidates = SyncRequest.Candidates(old, next, competing);
         var request = new SyncRequest { Before = await Task.Run(() => InstallHistory.DbSha(root)), PriorId = prior.Id };
         if (owner.IsDisposed) return;
@@ -172,7 +183,6 @@ internal static class SmartSync
             request.Remove = candidates;
         }
         Stable.Closed();
-        next.Owned = old.Owned.Intersect(next.Entries.Select(x => x.Hash), StringComparer.OrdinalIgnoreCase).ToList();
         var job = new BatchPlan { Name = pool.Name, Source = pool.Source, Stage = prior.Stage, Collection = prior.Collection,
             Root = root, Destination = AppPaths.Cache, Snapshot = next, Update = request,
             Maps = diff.Where(c => c.Next != null).Select(c => c.Next.Map).DistinctBy(m => m.Key).ToList() };

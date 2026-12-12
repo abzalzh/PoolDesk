@@ -20,6 +20,22 @@ partial class TestRunner
 
     static void ReliabilityCases()
     {
+        Test("reject CRC damage in a stored difficulty even without a source MD5", () =>
+        {
+            var map = Chart(101);
+            map.Checksum = null;
+            string file = Path.Combine(root, "bad-crc.osz");
+            using (var zip = ZipFile.Open(file, ZipArchiveMode.Create))
+            using (var output = zip.CreateEntry("map.osu", CompressionLevel.NoCompression).Open())
+                output.Write(Map(101));
+            DownloadQueue.Validate(file, new[] { map });
+            byte[] data = File.ReadAllBytes(file);
+            int i = data.AsSpan().IndexOf("Title: Test"u8);
+            Check(i > 0, "missing stored payload");
+            data[i+7] ^= 1;
+            File.WriteAllBytes(file, data);
+            Fails(() => DownloadQueue.Validate(file, new[] { map }));
+        });
         Test("archive-only import, no network, exact repeat and original retained", () =>
         {
             string game = Game("local-only"), songs = Stable.Songs(game);

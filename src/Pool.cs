@@ -159,17 +159,21 @@ class Pool {
         if (!pool.Stages.Any(s => s.Maps.Count != 0)) throw new InvalidDataException(L.T("В пуле пока нет карт."));
         return pool;
     }
-    public static Dictionary<int,string> Inspect(string path,IEnumerable<int> required) {
+    public static Dictionary<int,string> Inspect(string path,IEnumerable<int> required, System.Threading.CancellationToken token = default, bool verifyAssets = false) {
         var found = new Dictionary<int,string>();
         if (new FileInfo(path).Length > InputPolicy.ArchiveBytes) throw new InvalidDataException("Archive too large.");
         using(var zip = InputPolicy.OpenArchive(path))
         using(var md5 = MD5.Create()) {
             InputPolicy.Archive(zip);
-            foreach(var file in zip.Entries.Where(e=>e.Name.EndsWith(".osu",StringComparison.OrdinalIgnoreCase))) {
-                if(file.Length > 64*1024*1024) throw new IOException(L.T("Слишком большой файл сложности."));
+            foreach(var file in zip.Entries) {
+                token.ThrowIfCancellationRequested();
+                if (!file.Name.EndsWith(".osu", StringComparison.OrdinalIgnoreCase)) {
+                    if (verifyAssets && file.Name.Length > 0) InputPolicy.CopyEntry(file, Stream.Null, token);
+                    continue;
+                }
 
                 using(var bytes = new MemoryStream()) {
-                    InputPolicy.CopyEntry(file, bytes);
+                    InputPolicy.CopyEntry(file, bytes, token);
                     byte[] raw = bytes.ToArray();
                     int id = LocalInventory.Id(raw);
                     if(id > 0)
