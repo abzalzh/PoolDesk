@@ -23,6 +23,9 @@ jobs:
       - name: Offline tests and rendered workspace
         shell: pwsh
         run: |
+          $sdk = dotnet --version
+          if ($LASTEXITCODE -or $sdk -notmatch '^10\.0\.\d+$') { throw "Expected .NET 10 SDK, got $sdk" }
+          Write-Output "PoolDesk SDK $sdk"
           dotnet run --project tests/PoolDesk.Tests.csproj -c Release -- "$env:RUNNER_TEMP/PoolDesk-tests" | Tee-Object -FilePath test-run.txt
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
@@ -42,6 +45,9 @@ jobs:
       - name: Version
         shell: pwsh
         run: |
+          $sdk = dotnet --version
+          if ($LASTEXITCODE -or $sdk -notmatch '^10\.0\.\d+$') { throw "Expected .NET 10 SDK, got $sdk" }
+          Write-Output "PoolDesk SDK $sdk"
           $v = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
           "RELEASE_VERSION=$v" >> $env:GITHUB_ENV
       - name: Dependency audit
