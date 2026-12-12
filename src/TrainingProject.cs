@@ -8,7 +8,8 @@ using System.Text.Json;
 internal sealed class PracticeSlot
 {
     public string Id = Guid.NewGuid().ToString("N"), Stage = "", Slot = "", Title = "", Difficulty = "", Ruleset = "osu", Note = "", PickBan = "", Priority = "", Lineup = "";
-    public int MapId;
+    public int MapId, SetId;
+    public string Checksum = "";
     public bool Archived;
     public List<string> LineupIds = new();
     internal int PriorityRank => Priority switch { "High" or "Высокий" => 0, "Medium" or "Средний" => 1, "Low" or "Низкий" => 2, _ => 3 };
@@ -23,7 +24,7 @@ internal sealed class TeamMember
 internal sealed class Attempt
 {
     public string Id = Guid.NewGuid().ToString("N"), SlotId = "", PlayerId = "", Scoring = "Stable ScoreV2", Mods = "NM", Ruleset = "osu", Note = "", Origin = "Manual";
-    public string ExternalId = ""; public DateTimeOffset? RetrievedAt;
+    public string ExternalId = "", SourcePlayer = ""; public DateTimeOffset? RetrievedAt;
     public DateTimeOffset Time = DateTimeOffset.Now;
     public long Score;
     public decimal Accuracy;
@@ -45,11 +46,23 @@ internal sealed class TrainingProject
     internal static readonly string[] Profiles = { "Stable ScoreV1", "Stable ScoreV2", "osu!lazer" };
     internal static string DirectoryName => Path.Combine(AppPaths.Root, "Projects");
     internal string FileName => Path.Combine(DirectoryName, Id + ".json");
-    public override string ToString() => Name;
+    public override string ToString() => (Unsaved ? "* " : "") + Name;
     internal static TrainingProject Create(string name)
     {
         var p = new TrainingProject { Name = name }; p.Players.Add(new TeamMember { Name = UiText.Pick("Я", "Me") }); return p;
     }
+    internal void AddMap(string stage, Chart m)
+    {
+        if (ReviewState == "Locked") throw new IOException(UiText.Pick("Пул зафиксирован.", "Pool is locked."));
+        if (!m.Available) throw new InvalidDataException(UiText.Pick("Нет данных о карте.", "Unresolved map."));
+        if (Slots.Any(s => !s.Archived && s.MapId == m.Id && string.Equals(s.Checksum, m.Checksum ?? "", StringComparison.OrdinalIgnoreCase)))
+            throw new IOException(UiText.Pick("Эта версия уже есть в проекте.", "This version is already in the project."));
+        Slots.Add(new PracticeSlot { Stage = stage, Slot = m.Slot ?? "", Title = m.Song, Difficulty = m.Difficulty,
+            Ruleset = string.IsNullOrWhiteSpace(m.Mode) ? "osu" : m.Mode, MapId = m.Id, SetId = m.Set, Checksum = m.Checksum ?? "" });
+        Changes.Add($"{DateTimeOffset.Now:u}  + {stage} / {m.Slot} · {m.Song}");
+        Revision++;
+    }
+
     internal void ImportPool(Pool pool)
     {
         if (ReviewState == "Locked") throw new IOException(UiText.Pick("Пул зафиксирован. Сначала верни его в черновик.", "Pool is locked. Return it to draft before importing."));
@@ -59,8 +72,11 @@ internal sealed class TrainingProject
         int added = 0;
         foreach (var stage in pool.Stages) foreach (var m in stage.Maps.Where(x => x.Available))
             {
-                var s = existing[(stage.Name, m.Slot ?? "", m.Id)].FirstOrDefault();
+                var s = existing[(stage.Name, m.Slot ?? "", m.Id)].FirstOrDefault(x =>
+                    !seen.Contains(x.Id) && string.Equals(x.Checksum ?? "", m.Checksum ?? "", StringComparison.OrdinalIgnoreCase));
+                // A changed (or previously unknown) revision gets a separate slot. Keep prior attempts intact.
                 if (s == null) { s = new PracticeSlot { Stage = stage.Name, Slot = m.Slot ?? "", MapId = m.Id }; Slots.Add(s); added++; changes.Add("+ " + s.Stage + " / " + s.Slot + " · " + m.Song + " [" + m.Difficulty + "]"); }
+                s.Checksum = m.Checksum ?? ""; s.SetId = m.Set;
                 s.Title = m.Song; s.Difficulty = m.Difficulty; s.Ruleset = string.IsNullOrWhiteSpace(m.Mode) ? "osu" : m.Mode; s.Archived = false; seen.Add(s.Id);
             }
         if (seen.Count == 0) throw new InvalidDataException("Empty mappool.");
@@ -118,7 +134,13 @@ internal sealed class TrainingProject
         if (samples < EstablishedSamples) return UiText.Pick("Предварительно", "Emerging");
         return accuracyMad <= AccuracyMadLimit ? UiText.Pick("Стабильно", "Stable") : UiText.Pick("Высокий разброс", "Volatile");
     }
-    internal void Save() => WriteTo(FileName, true);
+    internal bool Unsaved { get; private set; }
+    internal void Save()
+    {
+        Unsaved = true;
+        WriteTo(FileName, true);
+        Unsaved = false;
+    }
     internal void WriteTo(string path, bool replace)
     {
         Validate();
@@ -137,11 +159,22 @@ internal sealed class TrainingProject
             using var writerLock = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
             bool existing = File.Exists(path);
             bool known = string.Equals(savedPath, fullPath, StringComparison.OrdinalIgnoreCase);
-            if (known != existing || existing && !SHA256.HashData(InputPolicy.ReadFile(path, 32 * 1024 * 1024)).SequenceEqual(savedHash))
+            using var original = existing ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete) : null;
+            if (known != existing || existing && (original.Length > 32 * 1024 * 1024 || !SHA256.HashData(original).SequenceEqual(savedHash)))
                 throw new IOException(UiText.Pick("Проект изменился после открытия. В меню «Файл проекта» можно экспортировать свои правки или перечитать проект с диска.", "The project changed on disk. Use Project file to export your edits or reload the saved project."));
             byte[] hash;
             using (var written = File.OpenRead(temp)) hash = SHA256.HashData(written);
-            if (existing) File.Replace(temp, path, path + ".bak");
+            if (existing)
+            {
+                string backup = path + ".bak";
+                File.Replace(temp, path, backup);
+                if (InstallHistory.Sha(backup) != Convert.ToHexString(savedHash))
+                {
+                    if (InstallHistory.Sha(path) == Convert.ToHexString(hash))
+                        File.Replace(backup, path, path + "." + Guid.NewGuid().ToString("N") + ".conflict");
+                    throw new IOException(UiText.Pick("Проект изменился во время записи. Проверь копии на диске.", "Project changed during save. Check the copies on disk."));
+                }
+            }
             else File.Move(temp, path);
             savedPath = fullPath; savedHash = hash;
         }

@@ -70,7 +70,16 @@ internal sealed class Shell : DarkForm
                 e.SuppressKeyPress = true;
             }
         };
-        FormClosing += (s, e) => { if (Jobs.Busy || tournament.Working || screens.OfType<CollectionPage>().Any(x => x.Working)) { e.Cancel = true; DarkForm.ShowMessage(this, T("Операция ещё идёт. Открой загрузки для отмены.", "An operation is in progress. Open Downloads to cancel.")); } };
+        FormClosing += (s, e) => {
+            var practice = screens[4] as TrainingPage;
+            if (Jobs.Busy || tournament.Working || practice?.Working == true || screens[1] is CollectionPage { Working: true } || screens[3] is ManagerPage { Working: true })
+            {
+                e.Cancel = true;
+                DarkForm.ShowMessage(this, T("Операция ещё идёт. Дождись окончания или отмени задание в загрузках.", "An operation is in progress. Wait or cancel the job in Downloads."));
+            }
+            else if (practice?.HasUnsaved == true)
+                e.Cancel = !Confirm(this, T("В тренировочных проектах есть несохранённые правки. Закрыть и потерять их?", "Practice projects contain unsaved edits. Close and discard them?"));
+        };
         FormClosed += (s, e) => { Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
         Jobs.Changed += JobChanged; Navigate(0); ThemeManager.Apply(this);
         Shown += async (s, e) => {

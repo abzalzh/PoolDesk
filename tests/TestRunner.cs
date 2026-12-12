@@ -125,7 +125,7 @@ partial class TestRunner {
     cancelTimer.Tick+=(s,e)=> {cancelTimer.Stop();Application.OpenForms.Cast<Form>().Last().DialogResult=DialogResult.Cancel;};
     cancelTimer.Start(); Check(Choice.CollectionName(null,"Pool · NM2",2)==null,"cancel accepted");
    });
-   WorkspaceCases(args.Contains("--live")); FeatureCases(); ReleaseCases(); PolishCases(); ReliabilityCases(); Console.WriteLine("PASS TOTAL: "+passed); return 0;
+   WorkspaceCases(args.Contains("--live")); FeatureCases(); ReleaseCases(); PolishCases(); ReliabilityCases(); ScoreCases(); Console.WriteLine("PASS TOTAL: "+passed); return 0;
   } catch(Exception ex) { Console.Error.WriteLine(ex); return 1; }
  }
 }

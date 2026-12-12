@@ -21,6 +21,7 @@ internal sealed class ManagerPage : UserControl
     List<string> filtered = new();
     string root;
     bool loading;
+    internal bool Working => loading;
     CollectionEntry Current => groups.SelectedItem as CollectionEntry;
     internal ManagerPage()
     {
@@ -153,8 +154,8 @@ internal sealed class ManagerPage : UserControl
         }
         if (!Confirm(this, summary + "\n" + T("Изменится collection.db. Предыдущая версия сохраняется в .bak. Файлы Songs остаются на диске.", "Updates collection.db and backs up its previous version. Song files stay on disk."))) return;
         var before = snapshot; string currentRoot = root;
-        Enabled = false;
+        Enabled = false; loading = true;
         try { await Task.Run(() => CollectionStore.ReplaceSnapshot(currentRoot, before, doc)); snapshot = doc; ShowGroups(); }
-        finally { Enabled = true; }
+        finally { loading = false; if (!IsDisposed) Enabled = true; }
     }
 }
