@@ -15,11 +15,12 @@ internal sealed class BatchPlan
 
     public string Receipt = "", Message = "";
     public List<int> FailedSets = new();
+    internal bool ExplicitRetry;
     internal string PathName => Path.Combine(AppPaths.Root, "Jobs", Id + ".json");
     internal void Save() => AppPaths.Save(PathName, this);
     internal BatchPlan RetryWith(IEnumerable<Chart> maps) => new()
     {
-        Name = Name, Stage = Stage, Source = Source, Root = Root, Destination = Destination, Collection = Collection, Maps = maps.ToList()
+        ExplicitRetry = true, Name = Name, Stage = Stage, Source = Source, Root = Root, Destination = Destination, Collection = Collection, Maps = maps.ToList()
     };
     public override string ToString() => Name + "  ·  " + Stage + "  ·  " + UiText.State(State);
 }
@@ -28,6 +29,9 @@ internal static class Jobs
     internal static BatchPlan Active { get; private set; }
     internal static DownloadControl Control { get; private set; }
     static readonly Dictionary<string, CancellationTokenSource> pending = new();
+    static readonly Dictionary<string, string> scheduled = new();
+    static string Identity(BatchPlan plan) => string.Join("\0", plan.Root.ToUpperInvariant(), plan.Destination.ToUpperInvariant(),
+        plan.Collection, string.Join(",", plan.Maps.Select(m => m.Key).Distinct().Order()));
     internal static string ProgressText = "";
     internal static event Action Changed;
     static readonly SemaphoreSlim gate = new(1, 1);
@@ -65,11 +69,13 @@ internal static class Jobs
     {
         assertClosed ??= Stable.Closed;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+        string identity = Identity(plan);
         bool queued, acquired = false;
         lock (pending)
         {
             queued = pending.Count > 0;
-            if (!pending.TryAdd(plan.Id, request)) throw new InvalidOperationException(T("Задание уже в очереди.", "Job is already queued."));
+            if ((!plan.ExplicitRetry && scheduled.ContainsValue(identity)) || !pending.TryAdd(plan.Id, request)) throw new InvalidOperationException(T("Задание уже в очереди.", "Job is already queued."));
+            scheduled.Add(plan.Id, identity);
         }
         try
         {
@@ -87,18 +93,17 @@ internal static class Jobs
             var settings = AppSettings.Current;
             if (plan.Root.Length > 0) assertClosed();
             var local = inventory ?? (plan.Root.Length > 0 ? await Task.Run(() => LocalInventory.Scan(Stable.Songs(plan.Root), ct, _ => { }), ct) : new LocalInventory());
-            var watch = System.Diagnostics.Stopwatch.StartNew();
             var progress = new Progress<TransferProgress>(p =>
             {
                 if (Active != plan) return;
-                ProgressText = p.Done + "/" + p.Total + " · " + (p.Bytes / 1048576d).ToString("0.0") + " MiB · " + (p.Bytes / 1048576d / Math.Max(1, watch.Elapsed.TotalSeconds)).ToString("0.0") + " MiB/s · " + p.Message;
+                ProgressText = p.Summary;
                 extra?.Report(p); Changed?.Invoke();
             });
             var receipt = await Task.Run(() => new InstallEngine(settings, assertClosed: assertClosed).Run(pool, stage, plan.Maps, plan.Root, plan.Destination, plan.Collection, local, Control, ct, progress, plan.Id));
             plan.Receipt = receipt.Id; plan.State = receipt.State; plan.FailedSets = receipt.FailedSets;
             plan.Message = T("Установленных папок: ", "Installed folders: ") + receipt.Folders.Count(f => Directory.Exists(f.Path)) +
                 T(" · коллекция записана: ", " · collection committed: ") + (receipt.CollectionCommitted ? T("да", "yes") : T("нет", "no"));
-            try { await Task.Run(() => AppPaths.CleanCache((long)settings.CacheLimitGB * 1024 * 1024 * 1024)); } catch (IOException ex) { CrashLog.Write(ex); }
+            try { await Task.Run(() => AppPaths.CleanCache((long)settings.CacheLimitGB * 1024 * 1024 * 1024)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CrashLog.Write(ex); }
             return receipt;
         }
         catch (OperationCanceledException) { plan.State = "Cancelled"; plan.Message = T("Операция отменена до установки.", "Cancelled before installation."); throw; }
@@ -109,7 +114,7 @@ internal static class Jobs
             finally
             {
                 if (acquired) { Active = null; Control = null; gate.Release(); }
-                lock (pending) pending.Remove(plan.Id);
+                lock (pending) { pending.Remove(plan.Id); scheduled.Remove(plan.Id); }
                 ListChanged();
             }
         }

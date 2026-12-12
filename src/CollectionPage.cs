@@ -14,13 +14,14 @@ internal sealed class CollectionPage : UserControl
     readonly NumericUpDown min = new() { Maximum = 100, DecimalPlaces = 1, Width = 74, Increment = 0.5m, AccessibleName = "Min SR" };
     readonly NumericUpDown max = new() { Maximum = 100, DecimalPlaces = 1, Width = 74, Increment = 0.5m, Value = 100, AccessibleName = "Max SR" };
     readonly ComboBox sort = Combo("★ ↑", "★ ↓", "BPM ↑", "BPM ↓", T("Длительность ↑", "Length ↑"), T("Длительность ↓", "Length ↓"));
-    readonly ComboBox presence = Combo(T("Все карты", "All maps"), T("Установлены", "Installed"), T("Отсутствуют", "Missing"), T("Другая версия", "Other version"));
+    readonly ComboBox presence = Combo(T("Все карты", "All maps"), T("Установлены", "Installed"), T("Отсутствуют", "Missing"), T("Другая версия", "Other version"), T("Только .osz", "Archive only"), T("Только ID", "ID only"));
     readonly ComboBox status = Combo(T("Все статусы", "All statuses"));
     readonly ComboBox target = new() { Width = 240, DropDownStyle = ComboBoxStyle.DropDown, AccessibleName = T("Коллекция назначения", "Target collection") };
     readonly Label summary = DeskUI.Text(""), counter = DeskUI.Text("");
     readonly DataGridView grid = Grid("✓", T("Исполнитель / трек", "Artist / track"), T("Сложность", "Difficulty"), T("Маппер", "Mapper"), "★", "BPM", T("Секунды", "Seconds"), T("Библиотека", "Library"));
-    readonly HashSet<int> selected = new();
-    readonly Dictionary<int, string> local = new();
+    readonly HashSet<(int Set, int Id, string Hash)> selected = new();
+    LocalInventory library;
+    MapMatch Match(Chart m) => library?.Match(m) ?? LocalInventory.Resolve(m, null);
     readonly Button install, save, load, refresh;
     readonly ToolTip description = new();
     readonly CancellationTokenSource lifetime = new();
@@ -72,7 +73,7 @@ internal sealed class CollectionPage : UserControl
             if (e.RowIndex < 0 || e.RowIndex >= visibleMaps.Count) return;
             var m = visibleMaps[e.RowIndex]; e.Value = e.ColumnIndex switch
             {
-                0 => selected.Contains(m.Id) ? "☑" : "☐",
+                0 => selected.Contains(m.Key) ? "☑" : "☐",
                 1 => m.Song,
                 2 => m.Difficulty,
                 3 => m.Creator,
@@ -103,7 +104,7 @@ internal sealed class CollectionPage : UserControl
         Disposed -= ReleaseResources;
         lifetime.Cancel(); lifetime.Dispose(); description.Dispose();
     }
-    string Presence(Chart m) => !m.Available ? T("Недоступна", "Unavailable") : local.TryGetValue(m.Id, out var text) ? text : T("Не проверено", "Unchecked");
+    string Presence(Chart m) => Match(m).Caption;
     internal void OpenSource(string url) { if (!loading) { link.Text = url; load.PerformClick(); } }
     internal void FocusSearch() { search.Focus(); search.SelectAll(); }
     void ResetFilters()
@@ -127,11 +128,11 @@ internal sealed class CollectionPage : UserControl
                 try { await Index(root, result, token); }
                 catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.IO.InvalidDataException)
                 {
-                    local.Clear(); target.Items.Clear(); CrashLog.Write(ex);
+                    library = null; target.Items.Clear(); CrashLog.Write(ex);
                     libraryWarning = T(" · Локальная библиотека не проверена", " · Local library could not be checked");
                 }
             }
-            else { local.Clear(); target.Items.Clear(); }
+            else { library = null; target.Items.Clear(); }
             token.ThrowIfCancellationRequested(); pool = result; selected.Clear(); ResetFilters();
             if (file == null) { try { RecentPool.Record(result); } catch (Exception ex) { CrashLog.Write(ex); } }
             else link.Clear();
@@ -152,13 +153,7 @@ internal sealed class CollectionPage : UserControl
         {
             var data = await Task.Run(() => (LocalInventory.Scan(Stable.Songs(root), token, _ => { }), CollectionStore.Load(root)), token);
             token.ThrowIfCancellationRequested();
-            var byId = data.Item1.Maps.ToLookup(m => m.Id);
-            local.Clear();
-            foreach (var m in result.Stages[0].Maps)
-            {
-                var matches = byId[m.Id]; local[m.Id] = matches.Any(x => string.IsNullOrEmpty(m.Checksum) || string.Equals(x.Hash, m.Checksum, StringComparison.OrdinalIgnoreCase)) ?
-                    T("Установлена", "Installed") : matches.Any() ? T("Другая версия", "Other version") : T("Отсутствует", "Missing");
-            }
+            library = data.Item1;
             string name = target.Text;
             target.Items.Clear(); target.Items.AddRange(data.Item2.Entries.Select(e => e.Name).ToArray()); target.Text = name; return data.Item1;
         }
@@ -190,19 +185,23 @@ internal sealed class CollectionPage : UserControl
         }
         if (min.Value > 0 || max.Value < 100) query = query.Where(m => m.Stars >= (double)min.Value && m.Stars <= (double)max.Value);
         if (status.SelectedIndex > 0) query = query.Where(m => m.Status == (string)status.SelectedItem);
-        string filter = presence.SelectedIndex switch { 1 => T("Установлена", "Installed"), 2 => T("Отсутствует", "Missing"), 3 => T("Другая версия", "Other version"), _ => null };
-        if (filter != null) query = query.Where(m => Presence(m) == filter);
+        int filter = presence.SelectedIndex;
+        if (filter > 0) query = query.Where(m => filter switch {
+            1 => Match(m).Installed, 2 => Match(m).State == MapState.Missing,
+            3 => Match(m).State == MapState.DifferentVersion, 4 => Match(m).State == MapState.ArchiveOnly,
+            5 => Match(m).State == MapState.InstalledById, _ => true
+        });
         Func<Chart, double?> key = (sort.SelectedIndex / 2) switch { 1 => m => m.BPM, 2 => m => m.Length, _ => m => m.Stars };
         visibleMaps = (sort.SelectedIndex % 2 == 0 ? query.OrderBy(m => !key(m).HasValue).ThenBy(key) : query.OrderByDescending(key)).ToList();
         grid.RowCount = visibleMaps.Count; grid.Invalidate(); UpdateCount();
     }
-    void Mark(bool value) { foreach (var m in visibleMaps.Where(x => x.Available)) { if (value) selected.Add(m.Id); else selected.Remove(m.Id); } grid.Invalidate(); UpdateCount(); }
-    void ToggleMap(int i) { var m = visibleMaps[i]; if (m.Available && !selected.Remove(m.Id)) selected.Add(m.Id); grid.InvalidateRow(i); UpdateCount(); }
+    void Mark(bool value) { foreach (var m in visibleMaps.Where(x => x.Available)) { if (value) selected.Add(m.Key); else selected.Remove(m.Key); } grid.Invalidate(); UpdateCount(); }
+    void ToggleMap(int i) { var m = visibleMaps[i]; if (m.Available && !selected.Remove(m.Key)) selected.Add(m.Key); grid.InvalidateRow(i); UpdateCount(); }
     void UpdateCount() { refresh.Enabled = !loading && pool != null; counter.Text = T("Выбрано ", "Selected ") + selected.Count + "  ·  " + T("видно ", "visible ") + visibleMaps.Count; install.Enabled = save.Enabled = !loading && selected.Count > 0; }
     async Task Transfer(bool toGame)
     {
         if (pool == null || loading) return;
-        var maps = pool.Stages[0].Maps.Where(m => selected.Contains(m.Id) && m.Available).DistinctBy(m => m.Id).ToList();
+        var maps = pool.Stages[0].Maps.Where(m => selected.Contains(m.Key) && m.Available).DistinctBy(m => m.Key).ToList();
         string name = target.Text.Trim(), root = "", destination;
         if (toGame && name.Length == 0) throw new InvalidOperationException(T("Введи или выбери название коллекции.", "Enter or select the target collection name."));
         loading = true; load.Enabled = false; UpdateCount();
@@ -215,9 +214,11 @@ internal sealed class CollectionPage : UserControl
                 Stable.Closed(); inventory = await Index(root, pool, lifetime.Token); destination = AppPaths.Cache;
             }
             else { using var dir = new FolderBrowserDialog(); if (dir.ShowDialog() != DialogResult.OK) return; destination = dir.SelectedPath; }
-            int installed = maps.Count(m => Presence(m) == T("Установлена", "Installed")), different = maps.Count(m => Presence(m) == T("Другая версия", "Other version"));
+            int installed = maps.Count(m => Match(m).Installed), different = maps.Count(m => Match(m).State == MapState.DifferentVersion);
             string preview = pool.Name + "\n" + T("Выбрано сложностей: ", "Selected difficulties: ") + maps.Count + T(" · Наборов: ", " · Sets: ") + maps.Select(m => m.Set).Distinct().Count() +
-                (toGame ? "\n" + T("Установлено / отсутствует / другая версия: ", "Installed / missing / other version: ") + installed + " / " + (maps.Count - installed - different) + " / " + different + "\n" + T("В коллекцию: ", "Target: ") + name : "") + "\n" + destination;
+                (toGame ? "\n" + T("Установлено / отсутствует / другая версия: ", "Installed / missing / other version: ") + installed + " / " + maps.Count(m => Match(m).State == MapState.Missing) + " / " + different + "\n" + T("В коллекцию: ", "Target: ") + name : "") + "\n" + destination;
+            preview += "\n" + T("Только архив: ", "Archive only: ") + maps.Count(m => Match(m).State == MapState.ArchiveOnly)
+                + " · " + T("Без MD5 источника, проверка по ID: ", "No source MD5, ID check only: ") + maps.Count(m => string.IsNullOrEmpty(m.Checksum));
             if (!Confirm(this, preview)) return;
             var plan = new BatchPlan { Name = pool.Name, Stage = pool.Stages[0].Name, Source = pool.Source, Root = root, Destination = destination, Collection = toGame ? name : "", Maps = maps };
             var receipt = await Jobs.Run(plan, inventory);

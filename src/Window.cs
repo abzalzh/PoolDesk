@@ -487,7 +487,7 @@ class Window : DarkForm {
                         string message=UiText.Pick("Установлены другие версии карт: ","Different map versions installed: ")+different.Count+"\n"+
                             string.Join("\n",different.Take(12).Select(m=>m.Slot+" · "+m.Song))+"\n\n"+
                             UiText.Pick("Попробовать скачать версии с MD5 из турнира? Старые файлы останутся. Недоступные точные версии будут пропущены.","Try downloading the tournament MD5 versions? Existing files will be preserved. Unavailable exact versions will be skipped.");
-                        if(MessageBox.Show(this,message,"PoolDesk",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) return;
+                        if(!DeskUI.Confirm(this,message)) return;
                     }
                 }
                 bar.Value=0; bar.Visible=pauseButton.Visible=true;
@@ -496,7 +496,7 @@ class Window : DarkForm {
                     if(IsDisposed || transferCancel?.Token != token) return;
                     long now=Environment.TickCount64; if(now-last<120&&p.Done==lastDone) return; last=now; lastDone=p.Done;
                     bar.Maximum=Math.Max(1,p.Total); bar.Value=p.Done;
-                    status.Text=p.Done+"/"+p.Total+" · "+(p.Bytes/1048576.0).ToString("0.0")+" MiB · "+p.Message;
+                    status.Text=p.Summary;
                 });
                 var plan=new BatchPlan{Name=pool.Name,Stage=stage.Name,Source=pool.Source,Root=root,Destination=destination,Collection=merge?name:"",Maps=maps};
                 var receipt=await Jobs.Run(plan,inventory,transferControl,token,progress);

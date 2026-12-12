@@ -34,7 +34,7 @@ static class InstallHistory {
     }
     internal static string Sha(string path) { using(var s=File.OpenRead(path)) return Convert.ToHexString(SHA256.HashData(s)); }
     internal static string DbSha(string root) { string file=System.IO.Path.Combine(root,"collection.db"); return File.Exists(file)?Sha(file):""; }
-    internal static OwnedFolder Extract(string archive,string songs,int set,List<Chart> requested,InstallReceipt receipt,CancellationToken token,Action assertClosed=null,Dictionary<int,string> verified=null) {
+    internal static OwnedFolder Extract(string archive,string songs,int set,List<Chart> requested,InstallReceipt receipt,CancellationToken token,Action assertClosed=null,Dictionary<int,string> verified=null,bool includeVideo=true) {
         assertClosed=assertClosed??Stable.Closed;
         string name="PoolDesk-"+set+"-"+Guid.NewGuid().ToString("N");
         string final=System.IO.Path.Combine(songs,name);
@@ -54,7 +54,7 @@ static class InstallHistory {
                 foreach(var entry in zip.Entries) {
                     token.ThrowIfCancellationRequested();
                     string relative=entry.FullName.Replace('/',System.IO.Path.DirectorySeparatorChar);
-                    if(string.IsNullOrEmpty(entry.Name)) continue;
+                    if(string.IsNullOrEmpty(entry.Name) || (!includeVideo && DownloadQueue.VideoExtensions.Contains(Path.GetExtension(entry.Name)))) continue;
                     string dest=System.IO.Path.GetFullPath(System.IO.Path.Combine(stage,relative));
                     if(!AppPaths.Inside(dest,stage) || relative.Split(System.IO.Path.DirectorySeparatorChar).Any(x=>x==".."||x=="."||x.Contains(':')||x.TrimEnd(' ','.')!=x) || ((entry.ExternalAttributes>>16)&0xf000)==0xa000)
                         throw new InvalidDataException("Unsafe archive path: "+entry.FullName);
@@ -127,7 +127,9 @@ static class InstallHistory {
         return warnings;
     }
     internal static void VerifyOwned(OwnedFolder folder,string songs) {
-        if(!AppPaths.Inside(folder.Path,songs) || !System.IO.Path.GetFileName(folder.Path).StartsWith("PoolDesk-",StringComparison.Ordinal) || (File.GetAttributes(folder.Path)&FileAttributes.ReparsePoint)!=0)
+        if(!string.Equals(Path.GetDirectoryName(Path.GetFullPath(folder.Path)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(songs)), StringComparison.OrdinalIgnoreCase)
+            || !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(folder.Path), @"^PoolDesk-[0-9]+-[a-fA-F0-9]{32}$")
+            || !AppPaths.Inside(folder.Path,songs) || !System.IO.Path.GetFileName(folder.Path).StartsWith("PoolDesk-",StringComparison.Ordinal) || (File.GetAttributes(folder.Path)&FileAttributes.ReparsePoint)!=0)
             throw new IOException("Folder is not owned by PoolDesk: "+folder.Path);
         var files=new List<string>(); var pending=new Stack<string>(); pending.Push(folder.Path);
         while(pending.Count>0) foreach(string entry in Directory.EnumerateFileSystemEntries(pending.Pop())) {
@@ -135,7 +137,7 @@ static class InstallHistory {
             if((attrs&FileAttributes.ReparsePoint)!=0) throw new IOException("Linked directory preserved: "+folder.Path);
             if((attrs&FileAttributes.Directory)!=0) pending.Push(entry); else files.Add(entry);
         }
-        if(files.Count!=folder.Files.Count || folder.Files.Any(x=>!AppPaths.Inside(System.IO.Path.Combine(folder.Path,x.Relative),folder.Path)||!File.Exists(System.IO.Path.Combine(folder.Path,x.Relative))||Sha(System.IO.Path.Combine(folder.Path,x.Relative))!=x.Sha256))
+        if(folder.Files.Count == 0 || folder.Files.Select(f => f.Relative).Distinct(StringComparer.OrdinalIgnoreCase).Count() != folder.Files.Count || files.Count!=folder.Files.Count || folder.Files.Any(x=>!AppPaths.Inside(System.IO.Path.Combine(folder.Path,x.Relative),folder.Path)||!File.Exists(System.IO.Path.Combine(folder.Path,x.Relative))||Sha(System.IO.Path.Combine(folder.Path,x.Relative))!=x.Sha256))
             throw new IOException("Modified folder preserved: "+folder.Path);
     }
 }

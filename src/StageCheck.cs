@@ -5,21 +5,9 @@ using System.Linq;
 using System.Windows.Forms;
 using static DeskUI;
 
-internal enum MapState { Verified, IdOnly, Archive, Different, Missing, Unresolved }
-
 internal static class StageTools
 {
-    internal static MapState Inspect(Chart map, ILookup<int, LocalMap> files)
-    {
-        if (!map.Available) return MapState.Unresolved;
-        var copies = files[map.Id];
-        bool hasHash = !string.IsNullOrWhiteSpace(map.Checksum);
-        var matches = copies.Where(x => !hasHash || string.Equals(x.Hash, map.Checksum, StringComparison.OrdinalIgnoreCase));
-        if (matches.Any(x => x.Path.EndsWith(".osu", StringComparison.OrdinalIgnoreCase)))
-            return hasHash ? MapState.Verified : MapState.IdOnly;
-        if (matches.Any()) return MapState.Archive;
-        return copies.Any() ? MapState.Different : MapState.Missing;
-    }
+    internal static MapState Inspect(Chart map, ILookup<int, LocalMap> files) => LocalInventory.Resolve(map, files).State;
 
     internal static string Share(IEnumerable<Chart> maps)
     {
@@ -33,15 +21,7 @@ internal static class StageTools
 
 internal sealed class StageCheck : Form
 {
-    static string Caption(MapState state) => state switch
-    {
-        MapState.Verified => T("MD5 совпадает", "MD5 match"),
-        MapState.IdOnly => T("Найдена по ID", "ID match only"),
-        MapState.Archive => T("Только архив", "Archive only"),
-        MapState.Different => T("Другая версия", "Version mismatch"),
-        MapState.Missing => T("Не найдена", "Missing"),
-        _ => T("Нет данных", "Unresolved")
-    };
+    static string Caption(MapState state) => new MapMatch(state).Caption;
 
     internal StageCheck(Stage stage, LocalInventory inventory, int errors)
     {

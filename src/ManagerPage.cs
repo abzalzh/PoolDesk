@@ -44,7 +44,7 @@ internal sealed class ManagerPage : UserControl
         maps.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) ShowMapDetails(); };
         maps.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ShowMapDetails(); } };
         VisibleChanged += (s, e) => { if (Visible && root == null && !loading && OsuLocator.Valid(AppSettings.Current.OsuFolder)) _ = GuardAsync(this, Reload); };
-        Disposed += (s, e) => cancel.Cancel(); note.Text = T("Нажми «Обновить», чтобы прочитать коллекции osu!stable.", "Refresh to read your osu!stable collections.");
+        Disposed += (s, e) => { cancel.Cancel(); cancel.Dispose(); }; note.Text = T("Нажми «Обновить», чтобы прочитать коллекции osu!stable.", "Refresh to read your osu!stable collections.");
     }
     internal void ActivatePage()
     {
@@ -60,7 +60,7 @@ internal sealed class ManagerPage : UserControl
         {
             var token = cancel.Token;
             var data = await Task.Run(() => (CollectionStore.Load(dir), LocalInventory.Scan(Stable.Songs(dir), token, _ => { })), token);
-            token.ThrowIfCancellationRequested(); root = dir; snapshot = data.Item1; index = data.Item2.Maps.DistinctBy(m => m.Hash, StringComparer.OrdinalIgnoreCase).ToDictionary(m => m.Hash, StringComparer.OrdinalIgnoreCase); ShowGroups();
+            token.ThrowIfCancellationRequested(); root = dir; snapshot = data.Item1; index = data.Item2.Maps.Where(m => !m.IsArchive).DistinctBy(m => m.Hash, StringComparer.OrdinalIgnoreCase).ToDictionary(m => m.Hash, StringComparer.OrdinalIgnoreCase); ShowGroups();
         }
         finally { loading = false; if (!IsDisposed) Enabled = true; }
     }

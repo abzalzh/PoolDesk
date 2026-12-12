@@ -84,7 +84,8 @@ static class CollectionStore {
                         throw new IOException("Concurrent file replacement detected. Inspect collection.db and its conflict backup.");
                     }
                 }
-                Rotate(root,backupCount);
+                try { Rotate(root,backupCount); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CrashLog.Write(ex); }
             } finally { if(File.Exists(temp)) File.Delete(temp); }
         }
     }
@@ -105,7 +106,9 @@ static class CollectionStore {
         } finally { if(File.Exists(temp)) File.Delete(temp); }
     }
     internal static void Rotate(string root,int keep) {
-        foreach(var file in new DirectoryInfo(root).GetFiles("collection.db.pooldesk.*.bak").OrderByDescending(f=>f.Name).Skip(Math.Max(3,keep))) {
+        foreach(var file in new DirectoryInfo(root).GetFiles("collection.db.pooldesk.*.bak")
+            .Where(f => System.Text.RegularExpressions.Regex.IsMatch(f.Name, @"^collection\.db\.pooldesk\.\d{21}\.bak$"))
+            .OrderByDescending(f=>f.Name).Skip(Math.Max(3,keep))) {
             try { file.Delete(); } catch(IOException) { } catch(UnauthorizedAccessException) { }
         }
     }

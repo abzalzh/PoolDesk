@@ -16,6 +16,7 @@ using System.Windows.Forms;
 
 class Chart {
     public int Id, Set;
+    internal (int Set, int Id, string Hash) Key => (Set, Id, (Checksum ?? "").ToLowerInvariant());
     public string Slot, Song, Difficulty;
     public double? Stars, CS, AR, OD, HP, BPM, Length;
     public string Creator, Mode, Status, Checksum;
@@ -176,7 +177,9 @@ class Pool {
 
 class Stable {
     public static void Closed() {
-        if(Process.GetProcessesByName("osu!").Length != 0) throw new IOException(L.T("Закрой osu!stable и повтори установку."));
+        var clients = Process.GetProcessesByName("osu!");
+        foreach (var process in clients) process.Dispose();
+        if(clients.Length != 0) throw new IOException(L.T("Закрой osu!stable и повтори установку."));
     }
     public static string Songs(string root) {
         if(!File.Exists(Path.Combine(root,"osu!.exe"))) throw new IOException(L.T("Выбери папку с osu!.exe."));

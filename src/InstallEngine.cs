@@ -7,7 +7,20 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
-class TransferProgress { public int Done,Total; public long Bytes,Expected; public string Message=""; }
+class TransferProgress { public int Done,Total; public long Bytes,Expected,Transferred;
+    public double Seconds;
+    internal string Summary
+    {
+        get
+        {
+            double rate = Seconds > 0 ? Transferred / Seconds : 0;
+            string speed = rate > 0 ? $" · {rate / 1048576:0.00} MiB/s" : "";
+            double remaining = rate > 0 ? (Expected - Bytes) / rate : 0;
+            string eta = remaining is > 0 and < 86400 ? $" · ETA {TimeSpan.FromSeconds(Math.Ceiling(remaining)):g}" : "";
+            return $"{Done}/{Total} · {Bytes / 1048576d:0.0} MiB{speed}{eta} · {Message}";
+        }
+    }
+    public string Message=""; }
 class InstallEngine {
     readonly Action assertClosed; readonly AppSettings settings; readonly DownloadQueue downloads;
     internal InstallEngine(AppSettings settings,DownloadQueue downloads=null,Action assertClosed=null) { this.assertClosed=assertClosed??Stable.Closed; this.settings=settings; this.downloads=downloads??new DownloadQueue(); }
@@ -21,19 +34,22 @@ class InstallEngine {
             Action<string> log=message=> { lock(logGate) file.WriteLine(DateTimeOffset.Now.ToString("O")+" "+Privacy.Redact(message)); };
             log("START source="+pool.Source+" stage="+stage.Name+" destination="+destination);
             receipt.Save();
-            var groups=maps.Where(x=>x.Available).GroupBy(x=>x.Set).ToList(); int done=0;
+            var groups=maps.Where(x=>x.Available).DistinctBy(m => m.Key).GroupBy(x=>x.Set).ToList(); int done=0;
             foreach(var missing in maps.Where(x=>!x.Available)) { receipt.Failed++; receipt.Errors.Add(missing.Slot+" · "+missing.Url); log("UNRESOLVED "+missing.Slot+" "+missing.Url); }
             var perSet=new System.Collections.Concurrent.ConcurrentDictionary<int,Tuple<long,long,string>>(); object progressGate=new object();
-            long received=0, expected=0, lastReport=0; int lastDone=-1;
+            var started = control.ActiveMilliseconds;
+            long received=0, expected=0, transferred=0, lastReport=0; int lastDone=-1;
             Action<int,long,long,string> report=(id,bytes,total,message)=> {
                 lock(progressGate) {
                     perSet.TryGetValue(id,out var previous);
                     received+=bytes-(previous?.Item1??0);expected+=total-(previous?.Item2??0);
+                    if (previous != null && bytes > previous.Item1) transferred += bytes - previous.Item1;
                     perSet[id]=Tuple.Create(bytes,total,message);
                     long now=Environment.TickCount64;
                     if(now-lastReport<120 && lastDone==done)return;
                     lastReport=now;lastDone=done;
-                    progress?.Report(new TransferProgress{Done=done,Total=groups.Count,Bytes=received,Expected=expected,Message=message});
+                    progress?.Report(new TransferProgress{Done=done,Total=groups.Count,Bytes=received,Expected=perSet.Count == groups.Count && perSet.Values.All(v => v.Item2 > 0) ? expected : 0,
+                        Transferred=transferred, Seconds=(control.ActiveMilliseconds-started)/1000d,Message=message});
                 }
             };
             using(var workers=new SemaphoreSlim(settings.ParallelDownloads)) {
@@ -42,16 +58,41 @@ class InstallEngine {
                         await workers.WaitAsync(token);
                         try {
                             await control.Wait(token);
-                            var requested=group.ToList(); var missing=new List<Chart>(); var hashes=new List<string>();
+                            var requested=group.ToList();
+                            var archives = new Dictionary<string,List<Chart>>(StringComparer.OrdinalIgnoreCase); var missing=new List<Chart>(); var hashes=new List<string>();
                             foreach(var map in requested) {
-                                var local=install?inventory.Exact(map):null;
-                                if(local==null) missing.Add(map);
+                                var match = install ? inventory.Match(map) : default;
+                                var local = match.File;
+                                if (match.State == MapState.ArchiveOnly)
+                                {
+                                    if (!archives.TryGetValue(local.Path, out var batch)) archives[local.Path] = batch = new();
+                                    batch.Add(map);
+                                }
+                                else if(!match.Installed || !LocalInventory.StillInstalled(local, map)) missing.Add(map);
                                 else { hashes.Add(local.Hash); log("EXISTING "+map.Slot+" "+map.Url+" "+local.Path); }
                             }
-                            if(missing.Count==0) {
-                                lock(receipt) { receipt.Skipped++; receipt.Hashes.AddRange(hashes); receipt.Save(); }
-                                report(group.Key,0,0,UiText.Pick("Уже установлено: ","Already installed: ")+group.Key); return;
+                            foreach (var (path, batch) in archives)
+                            {
+                                await control.Wait(token);
+                                Dictionary<int,string> verified;
+                                try { verified = DownloadQueue.Validate(path, batch); }
+                                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                                {
+                                    log("LOCAL ARCHIVE rejected: " + ex.Message);
+                                    missing.AddRange(batch);
+                                    continue;
+                                }
+                                await Task.Run(() => InstallHistory.Extract(path, songs, group.Key, batch, receipt, token, assertClosed, verified, settings.IncludeVideo), token);
+                                hashes.AddRange(batch.Select(m => verified[m.Id]));
+                                log("LOCAL ARCHIVE set=" + group.Key);
                             }
+                            if(missing.Count==0) {
+                                lock(receipt) { if (archives.Count == 0) receipt.Skipped++; else receipt.Completed++;
+                                    receipt.Hashes.AddRange(hashes); receipt.Save(); }
+                                report(group.Key,0,0,archives.Count > 0 ? UiText.Pick("Из архива: ", "Local archive: ") + group.Key : UiText.Pick("Уже установлено: ","Already installed: ")+group.Key); return;
+                            }
+                            if (missing.GroupBy(m => m.Id).Any(g => g.Select(m => m.Key.Hash).Where(h => h.Length > 0).Distinct().Count() > 1))
+                                throw new InvalidDataException(UiText.Pick("Для одного ID запрошены разные MD5. Установи версии отдельно.", "Conflicting MD5s for one ID. Install the versions separately."));
                             string signature=(settings.IncludeVideo?"video:":"novideo:")+string.Join(";",missing.OrderBy(m=>m.Id).Select(m=>m.Id+":"+m.Checksum));
                             string suffix=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signature))).Substring(0,12);
                             string target=Path.Combine(destination,group.Key+"-"+suffix+".osz");
@@ -77,10 +118,11 @@ class InstallEngine {
                     if(install&&!string.IsNullOrWhiteSpace(collection)&&receipt.Hashes.Count>0) {
                         await Task.Run(()=>CollectionStore.Mutate(root,settings.BackupCount,doc=> {
                             receipt.CollectionBefore=InstallHistory.DbSha(root);
+                            token.ThrowIfCancellationRequested();
                             var change=CollectionStore.Add(doc,collection,receipt.Hashes);
                             receipt.CollectionCreated=change.Created; receipt.AddedHashes=change.Added;
                             receipt.CollectionAfter=Convert.ToHexString(SHA256.HashData(CollectionStore.Write(doc)));
-                        },doc=> { receipt.CollectionAfter=Convert.ToHexString(SHA256.HashData(CollectionStore.Write(doc))); receipt.Save(); },assertClosed),token);
+                        },doc=> { receipt.CollectionAfter=Convert.ToHexString(SHA256.HashData(CollectionStore.Write(doc))); receipt.Save(); },()=> { assertClosed(); token.ThrowIfCancellationRequested(); }),token);
                         receipt.CollectionCommitted=true;
                     }
                     receipt.State=receipt.Failed>0?"Partial":"Completed";
