@@ -24,13 +24,14 @@ internal static class PoolFiles
         if (Path.GetExtension(file).Equals(".csv", StringComparison.OrdinalIgnoreCase))
         {
             doc = new Package { Schema = 1, Name = Path.GetFileNameWithoutExtension(file), Tournament = tournament };
-            using var reader = new TextFieldParser(new MemoryStream(bytes), Encoding.UTF8, true) { HasFieldsEnclosedInQuotes = true };
-            reader.SetDelimiters(","); var header = reader.ReadFields() ?? throw new InvalidDataException("CSV header missing.");
+            using var rows = CsvRows(bytes).GetEnumerator();
+            if (!rows.MoveNext()) throw new InvalidDataException("CSV header missing.");
+            var header = rows.Current;
             var cols = header.Select((h, i) => (h, i)).ToDictionary(x => x.h.Trim(), x => x.i, StringComparer.OrdinalIgnoreCase);
             foreach (var col in new[] { "beatmapId", "beatmapsetId", "title", "difficulty" }) if (!cols.ContainsKey(col)) throw new InvalidDataException("CSV column missing: " + col);
-            while (!reader.EndOfData)
+            while (rows.MoveNext())
             {
-                var values = reader.ReadFields(); if (values == null || values.Length != header.Length || doc.Maps.Count >= InputPolicy.MapLimit) throw new InvalidDataException("Invalid CSV row.");
+                var values = rows.Current; if (values == null || values.Length != header.Length || doc.Maps.Count >= InputPolicy.MapLimit) throw new InvalidDataException("Invalid CSV row.");
                 string Get(string key) => cols.TryGetValue(key, out int i) ? values[i] : "";
                 int Id(string key) => int.TryParse(Get(key), out int n) ? n : 0;
                 double? D(string key) => double.TryParse(Get(key), NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) ? n : null;
@@ -61,6 +62,21 @@ internal static class PoolFiles
         }
         return pool;
     }
+    static IEnumerable<string[]> CsvRows(byte[] bytes)
+    {
+        // Preserve TextFieldParser's quoted fields, embedded newlines and BOM handling.
+        if (bytes.AsSpan().Contains((byte)'"') || bytes.AsSpan().Contains((byte)0))
+        {
+            using var parser = new TextFieldParser(new MemoryStream(bytes), new UTF8Encoding(false, true), true);
+            parser.SetDelimiters(",");
+            while (!parser.EndOfData) yield return parser.ReadFields();
+            yield break;
+        }
+        using var reader = new StreamReader(new MemoryStream(bytes), new UTF8Encoding(false, true));
+        while (reader.ReadLine() is string line)
+            if (!string.IsNullOrWhiteSpace(line)) yield return line.Split(',', StringSplitOptions.TrimEntries);
+    }
+
     internal static void Save(Pool pool, string file)
     {
         var doc = new Package { Schema = 1, Name = pool.Name, Tournament = pool.Tournament };

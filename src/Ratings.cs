@@ -62,12 +62,23 @@ static class Ratings {
         }
     }
     internal static async Task Update(Stage stage,CancellationToken token,Action<Chart> changed) {
-        await Task.WhenAll(stage.Maps.Where(m=>m.Available).Select(async map=> {
-            if(map.ModStars.HasValue) { changed(map); return; }
+        // Keep the number of pending tasks bounded, including when the user switches stages.
+        using var queue = stage.Maps.Where(m => m.Available && !m.ModStars.HasValue).GetEnumerator();
+        async Task Worker()
+        {
+            while (true)
+            {
+                Chart next;
+                lock (queue) { if (!queue.MoveNext()) return; next = queue.Current; }
+                await Calculate(next);
+            }
+        }
+        async Task Calculate(Chart map)
+        {
             await limit.WaitAsync(token);
             try {
                 token.ThrowIfCancellationRequested(); map.RatingLoading = true; map.RatingError = null; changed(map);
-                byte[] bytes = await GetMap(map,token);
+                byte[] bytes = await Task.Run(() => GetMap(map,token), token);
                 string mods = map.ModCode;
                 var result = await Task.Run(delegate {
                     double normal = Native.Calculate(bytes,"NM");
@@ -79,6 +90,7 @@ static class Ratings {
             } catch(OperationCanceledException) { if(token.IsCancellationRequested) throw; map.RatingError=L.T("Сервер не ответил вовремя. Переключи стадию для повтора."); }
             catch(Exception e) { map.RatingError=L.T("Не удалось рассчитать: ") + e.Message + L.T(" Переключи стадию для повтора."); }
             finally { map.RatingLoading=false; limit.Release(); if(!token.IsCancellationRequested) changed(map); }
-        }));
+        }
+        await Task.WhenAll(Worker(), Worker());
     }
 }

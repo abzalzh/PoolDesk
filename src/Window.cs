@@ -136,7 +136,7 @@ class Window : DarkForm {
         checkStage = DeskUI.Button("", () => _ = CheckStage());
         shareStage = DeskUI.Button("", CopyMaps);
         filters = DeskUI.Row(mapSearch, slotFamily, count, checkStage, shareStage, notice); page.Controls.Add(filters,0,4);
-        mapSearch.TextChanged += (s,e) => RefreshMapRows();
+        DeskUI.OnSearch(mapSearch, () => (stages.SelectedItem as Stage)?.Maps.Count ?? 0, RefreshMapRows);
         slotFamily.SelectedIndexChanged += (s,e) => { if (!changingStage) RefreshMapRows(); };
         SetupGrid();
         DeskUI.EmptyState(list, DeskIcon.Tournament, () => pool == null
@@ -284,6 +284,12 @@ class Window : DarkForm {
         for(int i=0;i<names.Length;i++) list.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = names[i], FillWeight = weights[i],
             MinimumWidth = i == 1 ? 180 : i == 3 ? 140 : 85, SortMode = DataGridViewColumnSortMode.NotSortable });
         list.Columns[3].DefaultCellStyle.ForeColor = Pink;
+        list.CellFormatting += (s, e) => {
+            if (e.RowIndex < 0 || list.Rows[e.RowIndex].Tag is not Chart map) return;
+            var p = Palette.Current;
+            if (!map.Available) e.CellStyle.ForeColor = p.Warning;
+            else if (e.ColumnIndex == 0) e.CellStyle.ForeColor = e.CellStyle.SelectionForeColor = p.SlotInk(map.Slot);
+        };
         list.CurrentCellChanged += delegate { ShowDetails(); };
     }
     void ClearDetails() {
@@ -333,18 +339,22 @@ class Window : DarkForm {
         if (stage == null) { count.Text = ""; ClearDetails(); return; }
         var terms = mapSearch.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         string group = slotFamily.SelectedIndex > 0 ? (string)slotFamily.SelectedItem : null;
+        var rows = new List<DataGridViewRow>();
         foreach(var map in stage.Maps) {
             if (group != null && Family(map) != group) continue;
             if (!map.Matches(terms)) continue;
-            int index = list.Rows.Add(map.Slot,map.Available ? map.Song : L.Translate(map.Song),map.Available ? map.Difficulty : L.T("Карта не найдена"),map.StarText);
-            var row = list.Rows[index]; row.Tag = map; visibleRows[map] = row;
+            var row = new DataGridViewRow { Tag = map, Height = list.RowTemplate.Height };
+            row.CreateCells(list, map.Slot, map.Available ? map.Song : L.Translate(map.Song), map.Available ? map.Difficulty : L.T("Карта не найдена"), map.StarText);
+            rows.Add(row);
+            visibleRows[map] = row;
             row.Cells[3].ToolTipText = map.RatingDetails;
             if(!map.Available) row.Cells[1].ToolTipText = map.Url;
         }
+        if (rows.Count > 0) list.Rows.AddRange(rows.ToArray());
         list.CurrentCell = selectedMap != null && visibleRows.TryGetValue(selectedMap, out var current) ? current.Cells[0] : null;
         list.ClearSelection();
         foreach (var selected in selection) if (selected != null && visibleRows.TryGetValue(selected, out var row)) row.Selected = true;
-        ShowDetails(); ThemeManager.Apply(list); UpdateMapCount(stage); Toggle();
+        ShowDetails(); UpdateMapCount(stage); Toggle();
     }
     async void ShowStage() {
         if (changingStage) return;

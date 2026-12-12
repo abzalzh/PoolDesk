@@ -113,6 +113,26 @@ internal static class DeskUI
                 new Rectangle(U(10), y + font.Height + U(8), w - U(20), grid.Font.Height + U(4)), p.Muted, flags);
         };
     }
+    internal static void SetRows(DataGridView grid, int count)
+    {
+        // RowCount shrinks by removing one row at a time. Clear shared rows in bulk.
+        if (grid.RowCount - count > 64) grid.Rows.Clear();
+        if (grid.RowCount != count) grid.RowCount = count;
+        grid.Invalidate();
+    }
+
+    internal static void OnSearch(TextBox input, Func<int> size, Action apply)
+    {
+        var delay = new System.Windows.Forms.Timer { Interval = 145 };
+        delay.Tick += (_, _) => { delay.Stop(); apply(); };
+        input.TextChanged += (_, _) => {
+            delay.Stop();
+            if (input.Focused && size() > 1000 && input.TextLength > 0) delay.Start();
+            else apply();
+        };
+        input.Disposed += (_, _) => delay.Dispose();
+    }
+
     internal static DataGridView Grid(params string[] headers)
     {
         var g = new DataGridView

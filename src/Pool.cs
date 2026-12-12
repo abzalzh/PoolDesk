@@ -34,8 +34,15 @@ class Chart {
     internal bool Matches(string[] terms)
     {
         if (terms.Length == 0) return true;
-        string fields = string.Join(" ", Slot, Song, Creator, Difficulty, Id);
-        return terms.All(term => fields.Contains(term, StringComparison.OrdinalIgnoreCase));
+        foreach (var term in terms)
+        {
+            const StringComparison match = StringComparison.OrdinalIgnoreCase;
+            if (Slot?.Contains(term, match) == true || Song?.Contains(term, match) == true ||
+                Creator?.Contains(term, match) == true || Difficulty?.Contains(term, match) == true) continue;
+            if (term.Length > 0 && char.IsAsciiDigit(term[0]) && Id.ToString().Contains(term, match)) continue;
+            return false;
+        }
+        return true;
     }
     public bool Available { get { return Id > 0 && Set > 0 && !String.IsNullOrWhiteSpace(Difficulty); } }
     public string Url { get { return Id > 0 ? "https://osu.ppy.sh/beatmaps/" + Id : L.T("Источник не передал ID карты — ссылка неизвестна."); } }

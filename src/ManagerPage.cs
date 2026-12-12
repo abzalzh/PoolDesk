@@ -39,7 +39,7 @@ internal sealed class ManagerPage : UserControl
             if (e.RowIndex < 0 || e.RowIndex >= filtered.Count) return; string h = filtered[e.RowIndex]; index.TryGetValue(h, out var m);
             e.Value = e.ColumnIndex switch { 0 => m == null ? T("Файл не найден", "Missing file") : Path.GetFileNameWithoutExtension(m.Path), 1 => m?.Id.ToString() ?? "—", _ => h };
         };
-        groups.SelectedIndexChanged += (s, e) => ShowMaps(); find.TextChanged += (s, e) => ShowGroups(); mapFind.TextChanged += (s, e) => ShowMaps();
+        groups.SelectedIndexChanged += (s, e) => ShowMaps(); find.TextChanged += (s, e) => ShowGroups(); OnSearch(mapFind, () => Current?.Hashes.Count ?? 0, ShowMaps);
         missingOnly.CheckedChanged += (s, e) => ShowMaps();
         maps.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) ShowMapDetails(); };
         maps.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ShowMapDetails(); } };
@@ -74,9 +74,10 @@ internal sealed class ManagerPage : UserControl
     void ShowMaps()
     {
         var all = Current?.Hashes ?? new();
-        filtered = all.Where(h => (!missingOnly.Checked || !index.ContainsKey(h)) && (h.Contains(mapFind.Text, StringComparison.OrdinalIgnoreCase) ||
-            index.TryGetValue(h, out var m) && m.Path.Contains(mapFind.Text, StringComparison.OrdinalIgnoreCase))).ToList();
-        maps.RowCount = filtered.Count; maps.Invalidate();
+        string term = mapFind.Text;
+        filtered = all.Where(h => (!missingOnly.Checked || !index.ContainsKey(h)) && (h.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            index.TryGetValue(h, out var m) && m.Path.Contains(term, StringComparison.OrdinalIgnoreCase))).ToList();
+        SetRows(maps, filtered.Count);
         note.Text = root == null ? T("Нажми «Обновить» для выбора osu!stable.", "Refresh to select osu!stable.") :
             T("Коллекций: ", "Collections: ") + snapshot.Entries.Count + T("   ·   Видно карт: ", "   ·   Maps shown: ") + filtered.Count + " / " + all.Count;
     }

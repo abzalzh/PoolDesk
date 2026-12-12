@@ -77,13 +77,13 @@ class LocalInventory {
         List<LocalMap> saved; try { saved=AppPaths.Load<List<LocalMap>>(cache); } catch { saved=new List<LocalMap>(); }
         var byPath=saved.Where(x => x?.Path != null && x.Hash?.Length == 32 && x.Id > 0).GroupBy(x=>x.Path,StringComparer.OrdinalIgnoreCase).ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
         var options=new EnumerationOptions { RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint };
-        foreach(string path in Directory.EnumerateFiles(songs,"*",options)) {
+        foreach(var file in new DirectoryInfo(songs).EnumerateFiles("*",options)) {
+            string path = file.FullName;
             token.ThrowIfCancellationRequested();
             string ext=Path.GetExtension(path);
             if(!ext.Equals(".osu",StringComparison.OrdinalIgnoreCase) && !ext.Equals(".osz",StringComparison.OrdinalIgnoreCase)) continue;
             if(path.Contains(".pooldesk-staging",StringComparison.OrdinalIgnoreCase) || path.Contains(".staging"+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)) continue;
             try {
-                var file=new FileInfo(path);
                 if(ext.Equals(".osz",StringComparison.OrdinalIgnoreCase)) {
                     foreach(var pair in Pool.Inspect(path,Array.Empty<int>())) inventory.Maps.Add(new LocalMap{Id=pair.Key,Hash=pair.Value,Path=path,Length=file.Length,Ticks=file.LastWriteTimeUtc.Ticks});
                 } else {
@@ -96,7 +96,7 @@ class LocalInventory {
         }
         token.ThrowIfCancellationRequested();
         // The cache is optional. Keep a usable scan when it cannot be written.
-        if (inventory.Maps.Count != saved.Count || !inventory.Maps.SequenceEqual(saved)) {
+        if (!inventory.Maps.Where(m => !m.IsArchive).SequenceEqual(saved)) {
             try { AppPaths.Save(cache,inventory.Maps.Where(x=>!x.IsArchive).ToList()); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log("CACHE "+ex.Message); }
         }

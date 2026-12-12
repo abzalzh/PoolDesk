@@ -22,12 +22,16 @@ internal sealed class Palette {
         if (code.StartsWith("NM")) return this == Light ? Color.FromArgb(32, 96, 92) : Color.FromArgb(146, 216, 204);
         return Accent;
     }
+    static Palette system;
+    internal static void RefreshSystem() => system = null;
     internal static Palette Current {
         get {
             var theme=AppSettings.Current.Theme;
             if(theme=="System") {
+                if (system != null) return system;
                 try { theme=Convert.ToInt32(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==1?"Light":"Dark"; }
                 catch { theme="Dark"; }
+                system = theme == "Light" ? Light : Dark;
             }
             return theme=="Light"?Light:theme=="Purple"?Purple:Dark;
         }
@@ -66,11 +70,6 @@ internal static class ThemeManager {
             g.ColumnHeadersDefaultCellStyle.BackColor=p.Raised; g.ColumnHeadersDefaultCellStyle.ForeColor=p.Muted;
             g.ColumnHeadersDefaultCellStyle.SelectionBackColor=p.Raised; g.ColumnHeadersDefaultCellStyle.SelectionForeColor=p.Text;
             foreach(DataGridViewColumn col in g.Columns) if(!col.DefaultCellStyle.ForeColor.IsEmpty) col.DefaultCellStyle.ForeColor=p.Accent;
-            if(!g.VirtualMode) foreach(DataGridViewRow row in g.Rows) if(row.Tag is Chart chart) {
-                row.DefaultCellStyle.ForeColor=chart.Available?p.Text:p.Warning;
-                row.Cells[0].Style.ForeColor=p.SlotInk(chart.Slot);
-                row.Cells[0].Style.SelectionForeColor=p.SlotInk(chart.Slot);
-            }
         }
         foreach(Control child in c.Controls) Apply(child,p);
         c.Invalidate();

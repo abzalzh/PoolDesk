@@ -81,7 +81,7 @@ internal sealed class Shell : DarkForm
             await RefreshGameStatus();
         };
     }
-    protected override void WndProc(ref Message m) { base.WndProc(ref m); if (m.Msg == 0x001A && IsHandleCreated && AppSettings.Current.Theme == "System") BeginInvoke(new Action(() => { if (!IsDisposed) ApplyTheme(); })); }
+    protected override void WndProc(ref Message m) { base.WndProc(ref m); if (m.Msg == 0x001A && IsHandleCreated && AppSettings.Current.Theme == "System") BeginInvoke(new Action(() => { if (!IsDisposed) { Palette.RefreshSystem(); ApplyTheme(); } })); }
     void OpenRecent(RecentPool item)
     {
         int page = item.PageIndex;
@@ -111,11 +111,11 @@ internal sealed class Shell : DarkForm
         if (i == 6) { OpenSettings(false); return; }
         screens[i] ??= i switch { 1 => new CollectionPage(), 3 => new ManagerPage(), 4 => new TrainingPage(() => tournament.OpenPool), 5 => new DownloadsPage(), _ => throw new ArgumentOutOfRangeException() };
         foreach (var c in screens.Where(c => c != null && c.Parent == host)) c.Visible = false;
-        var next = screens[i]; if (next.Parent == null) { next.Dock = DockStyle.Fill; host.Controls.Add(next); }
+        var next = screens[i]; if (next.Parent == null) { next.Dock = DockStyle.Fill; host.Controls.Add(next); ThemeManager.Apply(next); }
         current = i; next.Visible = true; next.BringToFront(); section.Text = " / " + Names()[i];
         for (int n = 0; n < shortcuts.Length; n++) { shortcuts[n].Current = i == n; shortcuts[n].Invalidate(); }
         if (next is ManagerPage manager) manager.ActivatePage();
-        ThemeManager.Apply(next); next.SelectNextControl(null, true, true, true, true);
+        next.SelectNextControl(null, true, true, true, true);
     }
     void ChooseTheme()
     {

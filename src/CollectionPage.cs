@@ -91,7 +91,7 @@ internal sealed class CollectionPage : UserControl
         save = Button(T("Только .osz", "Save .osz"), () => _ = GuardAsync(this, () => Transfer(false)));
         Add(page, Row(DeskUI.Text(T("В коллекцию", "Target")), target, install, save));
         summary.Text = T("Открой ссылку osu!Collector или выбери файл JSON / CSV.", "Open an osu!Collector link or select a JSON / CSV file.");
-        search.TextChanged += (s, e) => Filter(); sort.SelectedIndexChanged += (s, e) => Filter(); min.ValueChanged += (s, e) => Filter(); max.ValueChanged += (s, e) => Filter();
+        OnSearch(search, () => pool?.Stages[0].Maps.Count ?? 0, Filter); sort.SelectedIndexChanged += (s, e) => Filter(); min.ValueChanged += (s, e) => Filter(); max.ValueChanged += (s, e) => Filter();
         presence.SelectedIndexChanged += (s, e) => Filter(); status.SelectedIndexChanged += (s, e) => { if (!loading) Filter(); };
         link.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { load.PerformClick(); e.SuppressKeyPress = true; } };
         link.AllowDrop = true; link.DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.Text)) e.Effect = DragDropEffects.Copy; };
@@ -173,10 +173,21 @@ internal sealed class CollectionPage : UserControl
         try { await Index(root, pool, lifetime.Token); }
         finally { FinishOperation(); }
     }
+    List<Chart> sortedSource, sorted;
+    int sortOrder;
     void Filter()
     {
         if (loading) return;
-        var query = (pool?.Stages.FirstOrDefault()?.Maps ?? new List<Chart>()).AsEnumerable();
+        var maps = pool?.Stages.FirstOrDefault()?.Maps;
+        if (maps == null) { UpdateCount(); return; }
+        if (sortedSource != maps || sort.SelectedIndex != sortOrder)
+        {
+            sortedSource = maps;
+            sortOrder = sort.SelectedIndex;
+            Func<Chart, double?> key = (sortOrder / 2) switch { 1 => m => m.BPM, 2 => m => m.Length, _ => m => m.Stars };
+            sorted = (sortOrder % 2 == 0 ? maps.OrderBy(m => !key(m).HasValue).ThenBy(key) : maps.OrderByDescending(key)).ToList();
+        }
+        var query = sorted.AsEnumerable();
         string term = search.Text.Trim();
         if (term.Length > 0)
         {
@@ -191,9 +202,8 @@ internal sealed class CollectionPage : UserControl
             3 => Match(m).State == MapState.DifferentVersion, 4 => Match(m).State == MapState.ArchiveOnly,
             5 => Match(m).State == MapState.InstalledById, _ => true
         });
-        Func<Chart, double?> key = (sort.SelectedIndex / 2) switch { 1 => m => m.BPM, 2 => m => m.Length, _ => m => m.Stars };
-        visibleMaps = (sort.SelectedIndex % 2 == 0 ? query.OrderBy(m => !key(m).HasValue).ThenBy(key) : query.OrderByDescending(key)).ToList();
-        grid.RowCount = visibleMaps.Count; grid.Invalidate(); UpdateCount();
+        visibleMaps = query == sorted ? sorted : query.ToList();
+        SetRows(grid, visibleMaps.Count); UpdateCount();
     }
     void Mark(bool value) { foreach (var m in visibleMaps.Where(x => x.Available)) { if (value) selected.Add(m.Key); else selected.Remove(m.Key); } grid.Invalidate(); UpdateCount(); }
     void ToggleMap(int i) { var m = visibleMaps[i]; if (m.Available && !selected.Remove(m.Key)) selected.Add(m.Key); grid.InvalidateRow(i); UpdateCount(); }
