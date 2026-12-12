@@ -24,7 +24,7 @@ class TransferProgress { public int Done,Total; public long Bytes,Expected,Trans
 class InstallEngine {
     readonly Action assertClosed; readonly AppSettings settings; readonly DownloadQueue downloads;
     internal InstallEngine(AppSettings settings,DownloadQueue downloads=null,Action assertClosed=null) { this.assertClosed=assertClosed??Stable.Closed; this.settings=settings; this.downloads=downloads??new DownloadQueue(); }
-    internal async Task<InstallReceipt> Run(Pool pool,Stage stage,List<Chart> maps,string root,string destination,string collection,LocalInventory inventory,DownloadControl control,CancellationToken token,IProgress<TransferProgress> progress,string jobId=null) {
+    internal async Task<InstallReceipt> Run(Pool pool,Stage stage,List<Chart> maps,string root,string destination,string collection,LocalInventory inventory,DownloadControl control,CancellationToken token,IProgress<TransferProgress> progress,string jobId=null,PoolSnapshot snapshot=null,SyncRequest update=null) {
         bool install=!string.IsNullOrEmpty(root); string songs=install?Stable.Songs(root):"";
         var receipt=new InstallReceipt{Pool=pool.Name,Stage=stage.Name,Source=pool.Source,Root=root,Songs=songs,Collection=collection,JobId=jobId??""};
         Directory.CreateDirectory(AppPaths.Logs); Directory.CreateDirectory(destination);
@@ -115,11 +115,27 @@ class InstallEngine {
                         finally { Interlocked.Increment(ref done); report(group.Key,perSet.TryGetValue(group.Key,out var value)?value.Item1:0,value?.Item2??0,UiText.Pick("Обработано ","Processed ")+done+"/"+groups.Count); workers.Release(); }
                     }));
                     token.ThrowIfCancellationRequested();
-                    if(install&&!string.IsNullOrWhiteSpace(collection)&&receipt.Hashes.Count>0) {
+                    if (update != null)
+                    {
+                        if (receipt.Failed > 0)
+                        {
+                            receipt.State = "Partial";
+                            log("SYNC collection unchanged after partial install");
+                            return receipt;
+                        }
+                        var latest = InstallHistory.ReadAll().FirstOrDefault(r => !r.Undone && r.State=="Completed" && r.Collection==collection &&
+                            string.Equals(root,r.Root,StringComparison.OrdinalIgnoreCase) && r.Snapshot?.Source == snapshot.Source && r.Snapshot.Scope == snapshot.Scope);
+                        if (latest?.Id != update.PriorId) throw new IOException(UiText.Pick("Версия пула изменилась. Повтори сравнение.", "Pool changed. Compare again."));
+                    }
+                    if (install && receipt.Failed == 0) receipt.Snapshot = snapshot;
+                    if(install&&!string.IsNullOrWhiteSpace(collection)&&(receipt.Hashes.Count>0 || update?.Remove.Count>0)) {
                         await Task.Run(()=>CollectionStore.Mutate(root,settings.BackupCount,doc=> {
                             receipt.CollectionBefore=InstallHistory.DbSha(root);
                             token.ThrowIfCancellationRequested();
+                            update?.Apply(receipt, doc);
                             var change=CollectionStore.Add(doc,collection,receipt.Hashes);
+                            if (receipt.Snapshot != null)
+                                receipt.Snapshot.Owned = receipt.Snapshot.Owned.Concat(change.Added).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                             receipt.CollectionCreated=change.Created; receipt.AddedHashes=change.Added;
                             receipt.CollectionAfter=Convert.ToHexString(SHA256.HashData(CollectionStore.Write(doc)));
                         },doc=> { receipt.CollectionAfter=Convert.ToHexString(SHA256.HashData(CollectionStore.Write(doc))); receipt.Save(); },()=> { assertClosed(); token.ThrowIfCancellationRequested(); }),token);

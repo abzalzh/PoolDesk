@@ -57,6 +57,7 @@ class Stage {
 class Pool {
     public string Name;
     public string Source="";
+    internal string LocalKey = "";
     public bool Tournament;
     public List<Stage> Stages = new List<Stage>();
     internal string[] SlotNames() => Stages.SelectMany(s => s.Maps)

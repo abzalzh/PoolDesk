@@ -12,6 +12,8 @@ class InstallReceipt {
     public string Id=Guid.NewGuid().ToString("N"); public DateTime Date=DateTime.UtcNow;
     public string Pool="",Stage="",Source="",Root="",Songs="",Collection="",State="Running",Log="";
     public string JobId="";
+    public PoolSnapshot Snapshot;
+    public List<string> RemovedHashes = new();
     public List<int> FailedSets=new();
     public bool CollectionCreated,CollectionCommitted,Undone;
     public string CollectionBefore="",CollectionAfter="";
@@ -28,7 +30,15 @@ static class InstallHistory {
     internal static List<InstallReceipt> ReadAll() {
         var result=new List<InstallReceipt>(); if(!Directory.Exists(AppPaths.History)) return result;
         foreach(string file in Directory.EnumerateFiles(AppPaths.History,"*.json")) {
-            try { var entry=AppPaths.Load<InstallReceipt>(file); if(entry.Id==System.IO.Path.GetFileNameWithoutExtension(file)) result.Add(entry); } catch { }
+            try {
+                var entry = AppPaths.Load<InstallReceipt>(file);
+                if (Guid.TryParseExact(entry.Id, "N", out _) && entry.Id == Path.GetFileNameWithoutExtension(file)
+                    && entry.Hashes != null && entry.Folders != null && entry.AddedHashes != null && entry.RemovedHashes != null)
+                {
+                    if (entry.State == "Running" && !Jobs.IsPending(entry.JobId)) entry.State = "Interrupted";
+                    result.Add(entry);
+                }
+            } catch (Exception ex) { CrashLog.Write(ex); }
         }
         return result.OrderByDescending(x=>x.Date).ToList();
     }
@@ -89,6 +99,7 @@ static class InstallHistory {
     }
     internal static List<string> Undo(InstallReceipt receipt,bool deleteMaps,int backups,Action assertClosed=null) {
         assertClosed=assertClosed??Stable.Closed; assertClosed(); var warnings=new List<string>();
+        if (receipt.Undone) return warnings;
         var others=ReadAll().Where(x=>x.Id!=receipt.Id&&!x.Undone&&String.Equals(x.Root,receipt.Root,StringComparison.OrdinalIgnoreCase)).ToList();
         var shared=new HashSet<string>(others.Where(x=>x.Collection==receipt.Collection).SelectMany(x=>x.Hashes),StringComparer.OrdinalIgnoreCase);
         bool pending= !receipt.CollectionCommitted && receipt.CollectionAfter!="";
@@ -96,9 +107,10 @@ static class InstallHistory {
         if(!receipt.Undone && (receipt.CollectionCommitted || pending&&DbSha(receipt.Root)==receipt.CollectionAfter)) {
             CollectionStore.Mutate(receipt.Root,backups,doc=>{
                 var actual=Convert.ToHexString(SHA256.HashData(CollectionStore.Write(doc)));
-                if(actual!=receipt.CollectionAfter && (receipt.AddedHashes.Any()||receipt.CollectionCreated))
+                if(actual!=receipt.CollectionAfter && (receipt.AddedHashes.Any()||receipt.RemovedHashes.Any()||receipt.CollectionCreated))
                     throw new IOException(UiText.Pick("После установки коллекции менялись. Откат остановлен. Проверь текущую коллекцию в менеджере.","Collections changed since installation. Rollback stopped. Inspect current membership in Collection Manager."));
                 CollectionStore.RemoveAdded(doc,receipt.Collection,receipt.AddedHashes.Where(x=>!shared.Contains(x)),receipt.CollectionCreated);
+                if (receipt.RemovedHashes.Count > 0) CollectionStore.Add(doc,receipt.Collection,receipt.RemovedHashes);
             },null,assertClosed);
         }
         // Pass ownership to surviving installs before marking this receipt removed.

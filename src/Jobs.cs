@@ -13,6 +13,8 @@ internal sealed class BatchPlan
     public string Id = Guid.NewGuid().ToString("N"), Name = "", Stage = "", Source = "", Root = "", Destination = "", Collection = "", State = "Queued";
     public List<Chart> Maps = new();
 
+    public PoolSnapshot Snapshot;
+    internal SyncRequest Update; // A destructive choice never survives a retry or restart.
     public string Receipt = "", Message = "";
     public List<int> FailedSets = new();
     internal bool ExplicitRetry;
@@ -99,7 +101,7 @@ internal static class Jobs
                 ProgressText = p.Summary;
                 extra?.Report(p); Changed?.Invoke();
             });
-            var receipt = await Task.Run(() => new InstallEngine(settings, assertClosed: assertClosed).Run(pool, stage, plan.Maps, plan.Root, plan.Destination, plan.Collection, local, Control, ct, progress, plan.Id));
+            var receipt = await Task.Run(() => new InstallEngine(settings, assertClosed: assertClosed).Run(pool, stage, plan.Maps, plan.Root, plan.Destination, plan.Collection, local, Control, ct, progress, plan.Id, plan.Snapshot, plan.Update));
             plan.Receipt = receipt.Id; plan.State = receipt.State; plan.FailedSets = receipt.FailedSets;
             plan.Message = T("Установленных папок: ", "Installed folders: ") + receipt.Folders.Count(f => Directory.Exists(f.Path)) +
                 T(" · коллекция записана: ", " · collection committed: ") + (receipt.CollectionCommitted ? T("да", "yes") : T("нет", "no"));

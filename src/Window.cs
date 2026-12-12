@@ -30,10 +30,45 @@ class Window : DarkForm {
     readonly FlowLayoutPanel options = new FlowLayoutPanel();
     readonly Button recent=ButtonOf("",false), slot=ButtonOf("",false), stagePicker=ButtonOf("",false);
     readonly Button stageActions = ButtonOf("", false);
-    readonly Button checkStage, shareStage, files;
+    readonly Button checkStage, shareStage, files, sync;
     readonly Button languageButton = new Button();
     readonly Label subtitle;
     Pool pool;
+    LocalInventory library;
+    CancellationTokenSource indexing;
+    MapMatch Match(Chart map) => library?.Match(map) ?? LocalInventory.Resolve(map, null);
+    async Task CheckLocalMaps()
+    {
+        indexing?.Cancel();
+        var source = pool;
+        var root = AppSettings.Current.OsuFolder;
+        sync.Text = "Smart Sync";
+        library = null;
+        if (source == null || !OsuLocator.Valid(root) || IsDisposed) return;
+        using var request = new CancellationTokenSource();
+        indexing = request;
+        try
+        {
+            var info = await Task.Run(() => {
+                var inventory = LocalInventory.Scan(Stable.Songs(root), request.Token, _ => { });
+                var saved = SmartSync.Latest(source, root);
+                int changes = saved.Sum(r => r.Snapshot.Compare(PoolSnapshot.Capture(source, r.Snapshot.Scope)).Count);
+                return (inventory, changes);
+            }, request.Token);
+            if (IsDisposed || request.IsCancellationRequested || source != pool || AppSettings.Current.OsuFolder != root) return;
+            library = info.inventory;
+            sync.Text = info.changes == 0 ? "Smart Sync" : "Smart Sync · " + info.changes;
+            RefreshPresence();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { CrashLog.Write(ex); }
+        finally { if (indexing == request) indexing = null; }
+    }
+    void RefreshPresence()
+    {
+        foreach (var (map, row) in visibleRows) row.Cells[4].Value = Match(map).Caption;
+        ShowDetails();
+    }
     bool busy;
     readonly Button toolsButton=new Button(), pauseButton=ButtonOf("Pause",false), cancelButton=ButtonOf("Cancel",false);
     CancellationTokenSource transferCancel;
@@ -114,11 +149,15 @@ class Window : DarkForm {
         toolbar.Controls.Add(stageActions); stageActions.Click+=async(s,e)=>{
             var chosen = ListedMaps(true);
             if(stages.SelectedItem == null) return;
-            int op=Choice.Pick(this,UiText.Pick("Выбрано карт: ", "Selected maps: ") + chosen.Count,new[]{UiText.Pick("Установить выбранные","Install selected"),UiText.Pick("Скачать выбранные .osz","Download selected .osz"),UiText.Pick("Скачать всю стадию .osz","Download stage .osz")});
+            int op=Choice.Pick(this,UiText.Pick("Выбрано карт: ", "Selected maps: ") + chosen.Count,new[]{UiText.Pick("Установить выбранные","Install selected"),UiText.Pick("Скачать выбранные .osz","Download selected .osz"),UiText.Pick("Скачать всю стадию .osz","Download stage .osz"), UiText.Pick("Установить весь турнир в одну коллекцию","Install all stages to one collection")});
             if(op is 0 or 1 && chosen.Count==0) {DarkForm.ShowMessage(this,UiText.Pick("Выбери карты в таблице (Ctrl или Shift).","Select difficulties in the table (Ctrl or Shift)."));return;}
             if(op==0){string dest=DeskUI.Ask(this,L.T("Название коллекции"),collection.Text);if(dest!=null)await Transfer(true,null,dest,chosen);}
             if(op==1)await Transfer(false,null,null,chosen);
             if(op==2&&stages.SelectedItem is Stage round)await Transfer(false,null,null,round.Maps);
+            if(op==3) {
+                string dest=DeskUI.Ask(this,L.T("Название коллекции"),pool.Name);
+                if(dest!=null) await Transfer(true, selectedCollectionName:dest, wholePool:true);
+            }
         };
         slot.Click+=async delegate {
             if(pool == null) return;
@@ -135,7 +174,11 @@ class Window : DarkForm {
         notice.LinkClicked += delegate { if(pool != null) ShowMissing(pool.Stages); };
         checkStage = DeskUI.Button("", () => _ = CheckStage());
         shareStage = DeskUI.Button("", CopyMaps);
-        filters = DeskUI.Row(mapSearch, slotFamily, count, checkStage, shareStage, notice); page.Controls.Add(filters,0,4);
+        sync = DeskUI.Button("Smart Sync", () => _ = Run(async () => {
+            await SmartSync.Preview(this, pool);
+            await CheckLocalMaps();
+        }));
+        filters = DeskUI.Row(mapSearch, slotFamily, count, checkStage, shareStage, sync, notice); page.Controls.Add(filters,0,4);
         DeskUI.OnSearch(mapSearch, () => (stages.SelectedItem as Stage)?.Maps.Count ?? 0, RefreshMapRows);
         slotFamily.SelectedIndexChanged += (s,e) => { if (!changingStage) RefreshMapRows(); };
         SetupGrid();
@@ -179,7 +222,7 @@ class Window : DarkForm {
         start.Click += async delegate { await Transfer(true); };
         link.KeyDown += delegate(object sender,KeyEventArgs e) { if(e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; open.PerformClick(); } };
         FormClosing += delegate(object sender,FormClosingEventArgs e) { if(busy) { e.Cancel = true; status.Text = L.T("Дождись завершения операции."); } };
-        Disposed += delegate { ratingCancel?.Cancel(); };
+        Disposed += delegate { ratingCancel?.Cancel(); indexing?.Cancel(); mark.Image?.Dispose(); };
         languageButton.Size = new Size(100,36); languageButton.FlatStyle = FlatStyle.Flat;
         languageButton.FlatAppearance.BorderSize = 0; languageButton.BackColor = Color.FromArgb(20,24,34);
         languageButton.ForeColor = Pink; languageButton.Margin = new Padding(0,0,8,0); languageButton.Cursor = Cursors.Hand;
@@ -250,7 +293,8 @@ class Window : DarkForm {
             row.Cells[3].Value=map.StarText; row.Cells[3].ToolTipText=map.RatingDetails;
             if(!map.Available) { row.Cells[1].Value=L.Translate(map.Song); row.Cells[2].Value=L.T("Карта не найдена"); }
         }
-        stages.Invalidate(); ShowDetails();
+        list.Columns[4].HeaderText = UiText.Pick("В Songs", "In Songs");
+        stages.Invalidate(); RefreshPresence();
         status.Text=pool==null ? UiText.Pick("Турниры · osu!Collector, JSON, CSV", "Tournaments · osu!Collector, JSON, CSV") : L.T("Выбери стадию. Нажми на карту, чтобы посмотреть параметры.");
         ResumeLayout(true); ThemeManager.Apply(this,AppSettings.Current.Theme=="Light");
     }
@@ -280,9 +324,9 @@ class Window : DarkForm {
         list.DefaultCellStyle = new DataGridViewCellStyle { BackColor = Surface, ForeColor = Ink, SelectionBackColor = Color.FromArgb(53,48,78),
             SelectionForeColor = Ink, Padding = new Padding(12,0,6,0), Font = new Font("Segoe UI Variable Text",10) };
         list.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(28,33,45); list.RowTemplate.Height = 44;
-        string[] names = {L.T("Слот"),L.T("Исполнитель / трек"),L.T("Сложность"),L.T("★ с модами")}; int[] weights = {10,43,27,20};
+        string[] names = {L.T("Слот"),L.T("Исполнитель / трек"),L.T("Сложность"),L.T("★ с модами"), "Songs"}; int[] weights = {9,36,21,18,16};
         for(int i=0;i<names.Length;i++) list.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = names[i], FillWeight = weights[i],
-            MinimumWidth = i == 1 ? 180 : i == 3 ? 140 : 85, SortMode = DataGridViewColumnSortMode.NotSortable });
+            MinimumWidth = i == 1 ? 180 : i == 3 ? 125 : i == 4 ? 120 : 78, SortMode = DataGridViewColumnSortMode.NotSortable });
         list.Columns[3].DefaultCellStyle.ForeColor = Pink;
         list.CellFormatting += (s, e) => {
             if (e.RowIndex < 0 || list.Rows[e.RowIndex].Tag is not Chart map) return;
@@ -320,7 +364,8 @@ class Window : DarkForm {
         if(map == null) { ClearDetails(); return; }
         detail.Visible = true;
         detailTitle.Text = string.Join(" · ", new[] { map.Slot, map.Available ? map.Song : L.Translate(map.Song), map.Difficulty }.Where(x => !string.IsNullOrWhiteSpace(x)));
-        detailMeta.Text = MapStats(map);
+        detailMeta.Text = MapStats(map) + (map.Available && string.IsNullOrEmpty(map.Checksum) ?
+            UiText.Pick("   ·   Без MD5, проверка по ID", "   ·   No MD5, ID only") : "");
         detailLink.Tag = map.Id > 0 ? map.Url : null;
         detailLink.Text = map.Id > 0 ? UiText.Pick("Открыть на osu!", "Open on osu!") : "";
         ThemeManager.Mark(detailTitle,map.Available?Tone.Canvas:Tone.Warning);ThemeManager.Apply(detailTitle.Parent);
@@ -344,7 +389,7 @@ class Window : DarkForm {
             if (group != null && Family(map) != group) continue;
             if (!map.Matches(terms)) continue;
             var row = new DataGridViewRow { Tag = map, Height = list.RowTemplate.Height };
-            row.CreateCells(list, map.Slot, map.Available ? map.Song : L.Translate(map.Song), map.Available ? map.Difficulty : L.T("Карта не найдена"), map.StarText);
+            row.CreateCells(list, map.Slot, map.Available ? map.Song : L.Translate(map.Song), map.Available ? map.Difficulty : L.T("Карта не найдена"), map.StarText, Match(map).Caption);
             rows.Add(row);
             visibleRows[map] = row;
             row.Cells[3].ToolTipText = map.RatingDetails;
@@ -439,6 +484,7 @@ class Window : DarkForm {
             var inventory = await Task.Run(() => LocalInventory.Scan(Stable.Songs(root), scan.Token, _ => errors++), scan.Token);
             scan.Token.ThrowIfCancellationRequested();
             status.Text = UiText.Pick("Проверка завершена · ", "Check complete · ") + stage;
+            indexing?.Cancel(); library = inventory; RefreshPresence();
             using var report = new StageCheck(stage, inventory, errors);
             report.ShowDialog(TopLevelControl);
         }
@@ -449,7 +495,7 @@ class Window : DarkForm {
         toolbar.Visible = filters.Visible = pool != null;
         files.Enabled = !busy;
         shareStage.Enabled = !busy && list.RowCount > 0;
-        stageActions.Enabled = checkStage.Enabled = slotFamily.Enabled = mapSearch.Enabled = !busy && pool != null;
+        sync.Enabled = stageActions.Enabled = checkStage.Enabled = slotFamily.Enabled = mapSearch.Enabled = !busy && pool != null;
         recent.Enabled = open.Enabled = link.Enabled = languageButton.Enabled = !busy;
         slot.Enabled = stagePicker.Enabled = stages.Enabled = download.Enabled = add.Enabled = options.Enabled = !busy && pool != null;
     }
@@ -463,13 +509,14 @@ class Window : DarkForm {
             NoticeSound.Play(true); DarkForm.ShowMessage(this,e.Message);
         } finally { busy = false; Toggle(); }
     }
-    async Task Transfer(bool install,string selectedSlot=null,string selectedCollectionName=null,List<Chart> selection=null) {
+    async Task Transfer(bool install,string selectedSlot=null,string selectedCollectionName=null,List<Chart> selection=null,bool wholePool=false) {
         await Run(async delegate {
             var stage=selectedSlot == null ? stages.SelectedItem as Stage : pool?.SelectSlot(selectedSlot); if(stage==null) return;
             var settings=AppSettings.Current;
             string name=collection.Text.Trim(); bool merge=install&&(create.Checked||selectedCollectionName!=null);
             if(selectedCollectionName!=null) name=(selectedCollectionName ?? "").Trim();
             if(merge&&name.Length==0) throw new IOException(L.T("Введи название коллекции."));
+            if (wholePool) stage = new Stage { Name = UiText.Pick("Все стадии", "All stages"), Maps = pool.Stages.SelectMany(s => s.Maps).ToList() };
             var maps=selection??(install?stage.Maps:pool.Stages.SelectMany(x=>x.Maps).ToList());
             string root="",destination="";
             if(install) {
@@ -509,7 +556,10 @@ class Window : DarkForm {
                     status.Text=p.Summary;
                 });
                 var plan=new BatchPlan{Name=pool.Name,Stage=stage.Name,Source=pool.Source,Root=root,Destination=destination,Collection=merge?name:"",Maps=maps};
+                if (install && selection == null && selectedSlot == null && (wholePool || pool.Stages.Count(s => s.Name == stage.Name) == 1 && !string.IsNullOrWhiteSpace(stage.Name)))
+                    plan.Snapshot = PoolSnapshot.Capture(pool, wholePool ? "" : stage.Name);
                 var receipt=await Jobs.Run(plan,inventory,transferControl,token,progress);
+                if (install) await CheckLocalMaps();
                 status.Text=UiText.Pick("Готово: ","Completed: ")+receipt.Completed+UiText.Pick(" · уже установлено: "," · already installed: ")+receipt.Skipped+
                     UiText.Pick(" · ошибок: "," · errors: ")+receipt.Failed+" · "+UiText.State(receipt.State);
                 NoticeSound.Play(receipt.Failed>0||receipt.State!="Completed");
@@ -534,6 +584,7 @@ class Window : DarkForm {
         foreach (var stage in loaded.Stages) stages.Items.Add(stage);
         changingStage = false; stages.SelectedIndex = 0; UpdateNotice(); Toggle();
         status.Text = L.T("Выбери стадию. Нажми на карту, чтобы посмотреть параметры.");
+        _ = CheckLocalMaps();
     }
     internal Pool OpenPool=>pool;
     internal void OpenSource(string url) { if (!busy) { link.Text = url; open.PerformClick(); } }

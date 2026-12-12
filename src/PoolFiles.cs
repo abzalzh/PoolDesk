@@ -44,12 +44,14 @@ internal static class PoolFiles
             if (json.RootElement.TryGetProperty("rounds", out _))
             {
                 if (!tournament) throw new InvalidDataException("Expected an ordinary collection.");
-                return Pool.ParseTournament(Encoding.UTF8.GetString(bytes));
+                var raw = Pool.ParseTournament(Encoding.UTF8.GetString(bytes));
+                raw.LocalKey = PoolSnapshot.Local(file);
+                return raw;
             }
             doc = json.RootElement.Deserialize<Package>(AppPaths.Json);
         }
         if (doc?.Schema != 1 || doc.Maps == null || doc.Maps.Count == 0 || doc.Maps.Count > InputPolicy.MapLimit || doc.Tournament != tournament) throw new InvalidDataException("Unsupported pool type, schema or size.");
-        var pool = new Pool { Name = doc.Name ?? "", Tournament = tournament };
+        var pool = new Pool { Name = doc.Name ?? "", Tournament = tournament, LocalKey = PoolSnapshot.Local(file) };
         foreach (var group in doc.Maps.GroupBy(r => tournament ? r.Stage ?? "" : UiText.Pick("Все карты", "All maps")))
         {
             var stage = new Stage { Name = string.IsNullOrWhiteSpace(group.Key) ? pool.Name : group.Key };
