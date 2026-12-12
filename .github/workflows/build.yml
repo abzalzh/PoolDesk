@@ -84,6 +84,11 @@ jobs:
           $next = Start-Process "./artifacts/PoolDesk-$env:RELEASE_VERSION-Setup.exe" -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
           if ($next.ExitCode -ne 0 -or (Get-FileHash $installed).Hash -ne (Get-FileHash './artifacts/portable/PoolDesk.exe').Hash) { throw 'Installed executable differs from release' }
           if ((Get-FileHash $settings).Hash -ne $before) { throw 'Upgrade changed preferences' }
+      - name: Verify 2.3.0 upgrade and smoke-test the installed and portable applications
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tests/upgrade.ps1
       - name: Source and checksums
         shell: pwsh
         run: |
