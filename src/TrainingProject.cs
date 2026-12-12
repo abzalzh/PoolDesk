@@ -85,6 +85,33 @@ internal sealed class TrainingProject
         if (Attempts.Any(a => !slots.Contains(a.SlotId) || !players.Contains(a.PlayerId) || !Profiles.Contains(a.Scoring) || a.Accuracy < 0 || a.Accuracy > 100 || a.Score < 0 || a.Misses < 0 || a.Combo < 0 || string.IsNullOrWhiteSpace(a.Mods) || string.IsNullOrWhiteSpace(a.Ruleset)))
             throw new InvalidDataException("Invalid practice attempt.");
     }
+    internal enum Focus { Unplayed, Few, Volatile, Other }
+
+    internal Dictionary<string, (int count, Focus focus)> PracticeSummary(bool team, string playerId)
+    {
+        // Keep score systems, rulesets, players and mods separate just like the results view.
+        var attempts = Attempts.Where(a => team || a.PlayerId == playerId);
+        var stats = new Dictionary<string, (int, Focus)>();
+        foreach (var slot in attempts.GroupBy(a => a.SlotId))
+        {
+            var focus = Focus.Few;
+            foreach (var group in slot.GroupBy(a => (a.PlayerId, a.Scoring, a.Mods, a.Ruleset)))
+            {
+                if (group.Count() < MinSamples) continue;
+                focus = Focus.Other;
+                if (group.Count() < EstablishedSamples) continue;
+                var median = Median(group.Select(a => a.Accuracy));
+                if (Median(group.Select(a => Math.Abs(a.Accuracy - median))) > AccuracyMadLimit)
+                {
+                    focus = Focus.Volatile;
+                    break;
+                }
+            }
+            stats[slot.Key] = (slot.Count(), focus);
+        }
+        return stats;
+    }
+
     internal string Consistency(int samples, decimal accuracyMad)
     {
         if (samples < MinSamples) return UiText.Pick("Мало данных", "Insufficient data");

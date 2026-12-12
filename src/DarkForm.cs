@@ -6,7 +6,7 @@ using System.Windows.Forms;
 class DarkForm : Form {
     internal readonly Panel Body = new Panel { Dock = DockStyle.Fill };
     internal readonly FlowLayoutPanel CaptionActions = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-    readonly Label caption = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10,0,0,0) };
+    readonly Label caption = new Label { UseMnemonic = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10,0,0,0) };
     readonly CaptionButton minimize = new CaptionButton(0), maximize = new CaptionButton(1), close = new CaptionButton(2);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
@@ -79,6 +79,7 @@ class DarkForm : Form {
             var ok=new Button { Text=L.T("Хорошо"), Dock=DockStyle.Bottom, Height=42, BackColor=Color.FromArgb(174,158,255), ForeColor=Color.FromArgb(16,19,27), FlatStyle=FlatStyle.Flat };
             ok.FlatAppearance.BorderSize=0; ok.Click+=delegate { dialog.Close(); };
             dialog.Body.Padding=new Padding(16); dialog.Body.Controls.Add(text); dialog.Body.Controls.Add(ok); dialog.AcceptButton=ok; dialog.CancelButton=ok;
+            ThemeManager.Mark(ok, Tone.Accent); ThemeManager.Apply(dialog);
             dialog.ShowDialog(owner);
         }
     }

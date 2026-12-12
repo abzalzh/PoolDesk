@@ -6,13 +6,14 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using static DeskUI;
+using PracticeFocus = TrainingProject.Focus;
 
 internal sealed class TrainingPage : UserControl
 {
     readonly Func<Pool> currentPool;
     readonly OsuScores api = new();
     readonly ComboBox projects = DeskUI.Combo(), slots = DeskUI.Combo(), players = DeskUI.Combo(), mode = DeskUI.Combo("Solo", "Team");
-    readonly DataGridView grid = DeskUI.Grid(T("Игрок", "Player"), "Score", "Acc %", "Combo", "Miss", "Mods", T("Система", "Scoring"), T("Дата / источник", "Time / origin"));
+    readonly DataGridView grid = DeskUI.Grid(T("Игрок", "Player"), T("Счёт", "Score"), T("Точность", "Accuracy"), T("Комбо", "Combo"), T("Промахи", "Miss"), T("Моды", "Mods"), T("Система", "Scoring"), T("Дата / источник", "Time / origin"));
     readonly Label evidence = DeskUI.Text(""), notes = DeskUI.Text("");
     TrainingProject project => projects.SelectedItem as TrainingProject;
     PracticeSlot slot => slots.SelectedItem as PracticeSlot;
@@ -22,6 +23,12 @@ internal sealed class TrainingPage : UserControl
         this.currentPool = currentPool; Dock = DockStyle.Fill; Disposed += (s, e) => api.Dispose();
         var page = Page(); Controls.Add(page); Add(page, DeskUI.Text(T("Тренировки", "Training sheets"), 22));
         projects.Width = 195; slots.Width = 330;
+        page.AutoScroll = true; grid.MinimumSize = new Size(0, 132);
+        EmptyState(grid, DeskIcon.Practice, () => project == null
+            ? (T("Начни тренировку", "Start training"), T("Создай проект и импортируй маппул", "Create a project and import a pool"))
+            : slot == null
+                ? (T("Добавь карты", "Add maps"), T("Импортируй открытый пул, ссылку или файл", "Import an open pool, URL or file"))
+                : (T("Пока нет попыток", "No attempts yet"), T("Запиши результат вручную или импортируй его через osu! API", "Record a score manually or import one via osu! API")));
         grid.Columns[7].FillWeight = 185;
         grid.Columns[7].MinimumWidth = 135;
         Add(page, Row(projects, Button(T("Новый проект", "New project"), New), Button(T("Импорт пула", "Import pool"), () => _ = GuardAsync(this, ImportPool)), Button(T("Файл проекта…", "Project file…"), Files)));
@@ -34,7 +41,7 @@ internal sealed class TrainingPage : UserControl
             {
                 try { projects.Items.Add(TrainingProject.Read(file)); } catch (Exception ex) { CrashLog.Write(ex); notes.Text = T("Не удалось открыть проект: ", "Could not load project: ") + Path.GetFileName(file); }
             }
-        if (projects.Items.Count > 0) projects.SelectedIndex = 0; else evidence.Text = T("Создай проект и импортируй маппул для записи тренировок.", "Create a project and import its mappool to record practice.");
+        if (projects.Items.Count > 0) projects.SelectedIndex = 0;
     }
     void AddProject(TrainingProject p) { p.Save(); projects.Items.Add(p); projects.SelectedItem = p; }
     internal void SelectProject(string id)
@@ -86,6 +93,11 @@ internal sealed class TrainingPage : UserControl
             project.Save(); Display();
         }
     }
+    static string ReviewLabel(string value) => value switch
+    {
+        "Draft" => T("Черновик", value), "Review" => T("На проверке", value),
+        "Approved" => T("Одобрен", value), "Locked" => T("Заблокирован", value), _ => value
+    };
     void Roster()
     {
         if (project == null) return;
@@ -113,7 +125,7 @@ internal sealed class TrainingPage : UserControl
         }
         else if (i == 3)
         {
-            var states = new[] { "Draft", "Review", "Approved", "Locked" }; int choice = Choice.Pick(FindForm(), T("Статус пула", "Pool status"), states, Array.IndexOf(states, project.ReviewState));
+            var states = new[] { "Draft", "Review", "Approved", "Locked" }; int choice = Choice.Pick(FindForm(), T("Статус пула", "Pool status"), states.Select(ReviewLabel).ToArray(), Array.IndexOf(states, project.ReviewState));
             if (choice < 0) return;
             project.Changes.Add(DateTimeOffset.Now.ToString("u") + "  " + project.ReviewState + " → " + states[choice]); project.ReviewState = states[choice];
         }
@@ -123,29 +135,58 @@ internal sealed class TrainingPage : UserControl
     void Planner()
     {
         if (project == null) return;
-        using var f = new Form { Text = project.Name + " · " + T("План тренировок", "Practice planner"), StartPosition = FormStartPosition.CenterParent, Size = new Size(920, 500), Font = Font };
-        var layout = Page(); f.Controls.Add(layout);
-        var missing = new CheckBox { Text = T("Только без попыток", "Unplayed only"), AutoSize = true };
+        using var f = CreatePlanner();
+        f.ShowDialog(FindForm());
+    }
+    internal Form CreatePlanner()
+    {
+        var f = new Form { ShowIcon = false, Text = project.Name + " · " + T("План тренировок", "Practice planner"), StartPosition = FormStartPosition.CenterParent, Size = new Size(1040, 550), MinimumSize = new Size(635, 390), Font = Font };
+        var layout = Page(); f.Controls.Add(layout); layout.AutoScroll = true;
+        var filter = Combo(T("Все карты", "All maps"), T("На тренировку", "Practice queue"),
+            T("Только без попыток", "Unplayed only"), T("Мало данных", "Insufficient data"), T("Высокий разброс", "Volatile"));
+        filter.Width = 210; filter.AccessibleName = T("Фильтр плана", "Planner filter");
+        var count = DeskUI.Text("", 10, Tone.Muted);
         var scope = DeskUI.Text(mode.SelectedIndex == 1 ? T("Вся команда", "Whole team") : player?.Name ?? "Solo", 12);
-        Add(layout, Row(scope, missing));
-        var table = DeskUI.Grid(T("Стадия / слот", "Stage / slot"), T("Карта", "Map"), T("Приоритет", "Priority"), "Pick / Ban", T("Попытки", "Attempts"), T("Состав", "Lineup"), T("Заметка", "Notes"));
+        Add(layout, Row(scope, filter, count));
+        var table = DeskUI.Grid(T("Стадия / слот", "Stage / slot"), T("Карта", "Map"), T("Приоритет", "Priority"), "Pick / Ban", T("Попытки", "Attempts"), T("Для тренировки", "Practice focus"), T("Состав", "Lineup"), T("Заметка", "Notes"));
         table.Columns[1].FillWeight = 180; Add(layout, table, true);
-        var attemptCounts = project.Attempts.Where(a => mode.SelectedIndex == 1 || a.PlayerId == player?.Id).CountBy(a => a.SlotId).ToDictionary();
+        table.Columns[5].MinimumWidth = 165; table.MinimumSize = new Size(0, 125);
+        EmptyState(table, DeskIcon.Practice, () => (T("Список пуст", "Nothing here"), T("Попробуй другой фильтр", "Try another filter")));
+        var stats = project.PracticeSummary(mode.SelectedIndex == 1, player?.Id);
+        var active = project.Slots.Where(x => !x.Archived).OrderBy(x => x.PriorityRank)
+            .ThenBy(x => stats.GetValueOrDefault(x.Id).count).ToList();
         void RefreshRows()
         {
             table.Rows.Clear();
-            foreach (var s in project.Slots.Where(x => !x.Archived && (!missing.Checked || !attemptCounts.ContainsKey(x.Id))).OrderBy(x => x.PriorityRank).ThenBy(x => attemptCounts.GetValueOrDefault(x.Id)))
+            foreach (var s in active)
             {
+                var (attempts, focus) = stats.GetValueOrDefault(s.Id);
+                bool include = filter.SelectedIndex switch
+                {
+                    1 => focus != PracticeFocus.Other, 2 => focus == PracticeFocus.Unplayed,
+                    3 => focus == PracticeFocus.Few, 4 => focus == PracticeFocus.Volatile, _ => true
+                };
+                if (!include) continue;
+                string reason = focus switch
+                {
+                    PracticeFocus.Unplayed => T("Нет попыток", "Unplayed"),
+                    PracticeFocus.Few => T("Мало данных", "Insufficient data"),
+                    PracticeFocus.Volatile => T("Высокий разброс", "Volatile"),
+                    _ => "—"
+                };
                 var roster = project.Players.Where(p => s.LineupIds.Contains(p.Id)).Select(p => p.Name);
-                var i = table.Rows.Add(s.Stage + " / " + s.Slot, s.Title, s.PriorityLabel, s.PickBan, attemptCounts.GetValueOrDefault(s.Id), string.Join(", ", roster), s.Note); table.Rows[i].Tag = s;
+                int i = table.Rows.Add(s.Stage + " / " + s.Slot, s.Title, s.PriorityLabel, s.PickBan, attempts, reason, string.Join(", ", roster), s.Note);
+                table.Rows[i].Tag = s;
             }
+            count.Text = T("Карт: ", "Maps: ") + table.RowCount + " / " + active.Count;
+            table.Invalidate();
         }
         void OpenSelected() { if (table.CurrentRow?.Tag is PracticeSlot selected) { slots.SelectedItem = selected; f.Close(); } }
         Add(layout, Button(T("Перейти к карте", "Open difficulty"), OpenSelected, true));
-        missing.CheckedChanged += (s, e) => RefreshRows(); RefreshRows();
+        filter.SelectedIndexChanged += (s, e) => RefreshRows(); RefreshRows();
         table.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; OpenSelected(); } };
         table.CellDoubleClick += (o, e) => { if (e.RowIndex >= 0) { slots.SelectedItem = table.Rows[e.RowIndex].Tag; f.Close(); } };
-        ThemeManager.Apply(f); f.ShowDialog(FindForm());
+        ThemeManager.Apply(f); return f;
     }
     void Plan()
     {
@@ -186,13 +227,13 @@ internal sealed class TrainingPage : UserControl
     {
         if (project == null || slot == null || player == null) return;
         using var editor = new EntryForm(player.Name + " · " + slot.Slot);
-        var score = editor.Number("Score", 0, 2000000000); var accuracy = editor.Number("Accuracy %", 2, 100, 100);
-        var combo = editor.Number("Combo", 0, 100000); var misses = editor.Number("Miss", 0, 100000);
+        var score = editor.Number(T("Счёт", "Score"), 0, 2000000000); var accuracy = editor.Number(T("Точность, %", "Accuracy %"), 2, 100, 100);
+        var combo = editor.Number(T("Комбо", "Combo"), 0, 100000); var misses = editor.Number(T("Промахи", "Miss"), 0, 100000);
         var profile = editor.Select(T("Система подсчёта", "Scoring system"), TrainingProject.Profiles, "Stable ScoreV2");
-        var mods = editor.Field("Mods", Ratings.ModsForSlot(slot.Slot) ?? "NM");
+        var mods = editor.Field(T("Моды", "Mods"), Ratings.ModsForSlot(slot.Slot) ?? "NM");
         var time = editor.Date(T("Дата тренировки", "Practice time")); var note = editor.Field(T("Заметка", "Notes"), "");
         if (!editor.Accept(this)) return;
-        string modText = mods.Text.Trim().ToUpperInvariant(); if (modText == "") throw new IOException("Mods?");
+        string modText = mods.Text.Trim().ToUpperInvariant(); if (modText == "") throw new IOException(T("Укажи моды или введи NM для игры без модов.", "Enter the mods or use NM for no mods."));
         project.Attempts.Add(new Attempt
         {
             PlayerId = player.Id,
@@ -211,23 +252,23 @@ internal sealed class TrainingPage : UserControl
     }
     void Display()
     {
-        grid.Rows.Clear(); evidence.Text = ""; notes.Text = ""; if (slot == null || project == null) return;
+        grid.Rows.Clear(); grid.Invalidate(); evidence.Text = ""; evidence.Tag = null; notes.Text = ""; if (slot == null || project == null) return;
         var results = project.Attempts.Where(a => a.SlotId == slot.Id && (mode.SelectedIndex == 1 || a.PlayerId == player?.Id)).OrderByDescending(a => a.Time).ToList();
         string NameOf(string id) => project.Players.First(p => p.Id == id).Name;
-        notes.Text = slot.Difficulty + "  ·  " + slot.Ruleset + "  " + string.Join(" · ", new[] { project.ReviewState, slot.Priority, slot.PickBan, slot.Lineup, slot.Note, player?.Availability, player?.Readiness, string.Join(", ", project.Players.Where(p => slot.LineupIds.Contains(p.Id)).Select(p => p.Name)) }.Where(s => !string.IsNullOrWhiteSpace(s) && s != "—"));
-        foreach (var a in results) { var i = grid.Rows.Add(NameOf(a.PlayerId), a.Score, a.Accuracy, a.Combo, a.Misses, a.Mods, a.Scoring, a.Time.LocalDateTime.ToString("g") + " · " + a.Origin); grid.Rows[i].Cells[0].ToolTipText = a.Note; }
+        notes.Text = slot.Difficulty + "  ·  " + slot.Ruleset + "  ·  " + string.Join(" · ", new[] { ReviewLabel(project.ReviewState), slot.PriorityLabel, slot.PickBan, slot.Lineup, slot.Note, player?.Availability, player?.Readiness, string.Join(", ", project.Players.Where(p => slot.LineupIds.Contains(p.Id)).Select(p => p.Name)) }.Where(s => !string.IsNullOrWhiteSpace(s) && s != "—"));
+        foreach (var a in results) { var i = grid.Rows.Add(NameOf(a.PlayerId), a.Score, a.Accuracy.ToString("0.00") + "%", a.Combo, a.Misses, a.Mods, a.Scoring, a.Time.LocalDateTime.ToString("g") + " · " + (a.Origin == "Manual" ? T("Вручную", "Manual") : a.Origin)); grid.Rows[i].Cells[0].ToolTipText = a.Note; }
         var summaries = results.GroupBy(a => (a.PlayerId, a.Scoring, a.Mods, a.Ruleset)).Select(group =>
         {
             var scores = group.Select(a => (decimal)a.Score).ToArray(); decimal med = TrainingProject.Median(scores), mad = TrainingProject.Median(scores.Select(x => Math.Abs(x - med)));
             var ordered = group.OrderBy(a => a.Time).ToList();
-            var trend = ordered.Count >= 6 ? (TrainingProject.Median(ordered.TakeLast(3).Select(a => a.Accuracy)) - TrainingProject.Median(ordered.SkipLast(3).TakeLast(3).Select(a => a.Accuracy))).ToString("+0.00;-0.00;0.00") + " pp" : "—";
+            var trend = ordered.Count >= 6 ? (TrainingProject.Median(ordered.TakeLast(3).Select(a => a.Accuracy)) - TrainingProject.Median(ordered.SkipLast(3).TakeLast(3).Select(a => a.Accuracy))).ToString("+0.00;-0.00;0.00") + T(" п. п.", " pp") : "—";
             var misses = group.Select(a => (decimal)a.Misses).Order().ToArray();
             decimal typicalAcc = TrainingProject.Median(group.Select(a => a.Accuracy));
             decimal spread = TrainingProject.Median(group.Select(a => Math.Abs(a.Accuracy - typicalAcc)));
             int tail = (int)Math.Ceiling(misses.Length * 0.9m) - 1;
-            return $"{NameOf(group.Key.PlayerId)} · {group.Key.Scoring} · {group.Key.Mods} · {group.Key.Ruleset}   n={scores.Length}   median {med:N0}   best {scores.Max():N0}   MAD {mad:N0}   Acc {typicalAcc:0.00}%   ΔAcc {trend}   Miss (median / P90) {TrainingProject.Median(misses)} / {misses[tail]}   {project.Consistency(scores.Length, spread)}";
+            return $"{NameOf(group.Key.PlayerId)} · {group.Key.Scoring} · {group.Key.Mods} · {group.Key.Ruleset}   n={scores.Length}   {T("Медиана", "Median")} {med:N0}   {T("Лучший", "Best")} {scores.Max():N0}   MAD {mad:N0}   Acc {typicalAcc:0.00}%   ΔAcc {trend}   {T("Промахи", "Misses")} ({T("медиана", "median")} / P90) {TrainingProject.Median(misses)} / {misses[tail]}   {project.Consistency(scores.Length, spread)}";
         }).ToList();
-        evidence.Text = summaries.Count == 0 ? T("Попыток пока нет.", "No attempts recorded.") : string.Join("\n", summaries.Take(3));
+        evidence.Text = summaries.Count == 0 ? "" : string.Join("\n", summaries.Take(3));
         evidence.MaximumSize = new Size(Math.Max(320, ClientSize.Width - 56), 0);
         if (summaries.Count > 3) { evidence.Text += "\n" + T("Все группы — двойной щелчок", "Double-click for all groups"); }
         evidence.Tag = string.Join("\n", summaries);

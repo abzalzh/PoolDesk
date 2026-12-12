@@ -11,7 +11,7 @@ internal static class DeskUI
     internal static string T(string ru, string en) => UiText.Pick(ru, en);
     internal static Label Text(string caption, float size = 10, Tone tone = Tone.Canvas)
     {
-        var label = new Label { Text = caption, AutoSize = true, Font = new Font("Segoe UI", size, size >= 16 ? FontStyle.Bold : FontStyle.Regular), Margin = new Padding(0, 4, 12, 6) };
+        var label = new Label { UseMnemonic = false, Text = caption, AutoSize = true, Font = new Font("Segoe UI", size, size >= 16 ? FontStyle.Bold : FontStyle.Regular), Margin = new Padding(0, 4, 12, 6) };
         return ThemeManager.Mark(label, tone);
     }
     internal static Button Button(string caption, Action action, bool primary = false)
@@ -82,6 +82,37 @@ internal static class DeskUI
         return f.ShowDialog(owner.FindForm()) == DialogResult.OK ? input.Text.Trim() : null;
     }
     internal static bool Confirm(Control owner, string message) => MessageBox.Show(owner.FindForm(), message, "PoolDesk", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.OK;
+    internal static void EmptyState(DataGridView grid, DeskIcon icon, Func<(string title, string hint)> message)
+    {
+        grid.Resize += (s, e) => grid.Invalidate();
+        grid.Paint += (s, e) =>
+        {
+            if (grid.RowCount > 0) return;
+            int U(int n) => grid.LogicalToDeviceUnits(n);
+            int top = grid.ColumnHeadersVisible ? grid.ColumnHeadersHeight : 0;
+            int h = grid.ClientSize.Height - top, w = grid.ClientSize.Width;
+            if (h < grid.Font.Height + U(6) || w < U(120)) return;
+            var (title, hint) = message();
+            var p = Palette.Current;
+            int mid = top + h / 2;
+            bool large = h > U(156);
+            if (large)
+            {
+                using var brush = new SolidBrush(p.Selected);
+                e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                e.Graphics.FillEllipse(brush, w / 2 - U(25), mid - U(60), U(50), U(50));
+                NavigationIcon.Draw(e.Graphics, icon, new Rectangle(w / 2 - U(13), mid - U(48), U(26), U(26)), p.Accent);
+            }
+            using var font = new Font(grid.Font, FontStyle.Bold);
+            const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter |
+                TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
+            bool detail = h >= U(65);
+            int y = mid - (large ? 0 : detail ? font.Height + U(4) : font.Height / 2);
+            TextRenderer.DrawText(e.Graphics, title, font, new Rectangle(0, y, w, font.Height + U(4)), p.Text, flags);
+            if (detail) TextRenderer.DrawText(e.Graphics, hint, grid.Font,
+                new Rectangle(U(10), y + font.Height + U(8), w - U(20), grid.Font.Height + U(4)), p.Muted, flags);
+        };
+    }
     internal static DataGridView Grid(params string[] headers)
     {
         var g = new DataGridView

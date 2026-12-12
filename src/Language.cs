@@ -13,7 +13,7 @@ static class L {
         {" — карта не найдена\n"," — map not found\n"},
         {"CS, AR, OD, HP, BPM и длительность появятся здесь.","CS, AR, OD, HP, BPM and drain time will appear here."},
         {"ID скачанного файла не совпадает с картой.","The downloaded file has a different beatmap ID."},
-        {"Pool Desk уже открыт.","PoolDesk is already running."},
+        {"PoolDesk уже открыт.","PoolDesk is already running."},
         {"osu!Collector пока не определил следующие карты.\nПроверь ссылки или повтори загрузку пула позже.\n\n","osu!Collector has not resolved these maps yet.\nCheck the links or reload the pool later.\n\n"},
         {"osu!Collector пока не определил эту карту. Установка этой стадии недоступна.","osu!Collector has not resolved this map. This stage cannot be installed."},
         {"rosu-pp 4.0.1 · stable · остальные параметры — без модов","rosu-pp 4.0.1 · stable · other stats are unmodded"},

@@ -30,6 +30,12 @@ class Chart {
             (FreeMods ? L.T(" (FM/TB: набор модов не задан)") : "") + "\n" +
             (RatingLoading ? L.T("Рассчитываю по файлу карты…") : !String.IsNullOrEmpty(RatingError) ? L.Translate(RatingError) : L.T("rosu-pp 4.0.1 · stable · остальные параметры — без модов"));
     } }
+    internal bool Matches(string[] terms)
+    {
+        if (terms.Length == 0) return true;
+        string fields = string.Join(" ", Slot, Song, Creator, Difficulty, Id);
+        return terms.All(term => fields.Contains(term, StringComparison.OrdinalIgnoreCase));
+    }
     public bool Available { get { return Id > 0 && Set > 0 && !String.IsNullOrWhiteSpace(Difficulty); } }
     public string Url { get { return Id > 0 ? "https://osu.ppy.sh/beatmaps/" + Id : L.T("Источник не передал ID карты — ссылка неизвестна."); } }
     public static string Display(double? value) { return value.HasValue ? value.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "—"; }
@@ -56,7 +62,7 @@ class Pool {
     };
     static readonly HttpClient http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
     public string Description = "", Author = "";
-    internal const string ExampleCollection = "https://osucollector.com/collections/2213/Aim-Control%2FTech%2FAlt%2FRead";
+    internal const string ExampleCollection = "https://osucollector.com/collections/2213";
 
     static string Field(JsonElement obj, string key) =>
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : "";

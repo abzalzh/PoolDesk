@@ -105,7 +105,7 @@ class ReadableButton : Button {
         using var bg=new SolidBrush(fill.IsEmpty?BackColor:fill);g.FillPath(bg,shape);
         if(FlatAppearance.BorderSize!=0){using var pen=new Pen(Enabled?FlatAppearance.BorderColor:p.Stroke);g.DrawPath(pen,shape);}
         if(NavigationActive){using var rail=new Pen(p.Accent,3*inset);g.DrawLine(rail,rect.X+4,rect.Y+7,rect.X+4,rect.Bottom-7);}
-        var flags=TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|
+        var flags=TextFormatFlags.NoPrefix|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|
             (TextAlign==ContentAlignment.MiddleLeft?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter);
         var textRect=Rectangle.Inflate(rect,-8*inset,-2);
         TextRenderer.DrawText(g,Text,Font,textRect,Enabled?ForeColor:p.Muted,flags);
