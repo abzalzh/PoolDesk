@@ -23,6 +23,15 @@ class InstallReceipt {
     public List<string> Staging=new();
     public List<OwnedFolder> Folders=new List<OwnedFolder>();
     public int Completed,Skipped,Failed;
+    public int Requested, BeforeCount, AfterCount, WithoutChecksum, LocalAdded, Downloads;
+    public bool IndexKnown;
+    public List<string> PendingImport = new();
+    public Dictionary<string,string> ActualHashes = new();
+    internal bool Applied => State is "Completed" or "AwaitingImport";
+    internal string Summary => CollectionCommitted
+        ? $"{Collection} · {BeforeCount} → {AfterCount} · +{AddedHashes.Count} · " +
+          (IndexKnown ? $"osu! {Hashes.Count - PendingImport.Count}/{Hashes.Count}" : UiText.Pick("индекс osu! не проверен", "osu! index unchecked"))
+        : UiText.Pick("Наборы обработаны", "Sets processed") + $" {Completed + Skipped} · " + UiText.Pick("Ошибки", "Errors") + $" {Failed}";
     internal string FilePath { get { return System.IO.Path.Combine(AppPaths.History,Id+".json"); } }
     internal void Save() { AppPaths.Save(FilePath,this); }
     public override string ToString() { return Date.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+" · "+Pool+" / "+Stage+" · "+UiText.State(State); }

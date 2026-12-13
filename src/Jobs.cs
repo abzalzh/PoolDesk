@@ -14,6 +14,7 @@ internal sealed class BatchPlan
     public List<Chart> Maps = new();
 
     public PoolSnapshot Snapshot;
+    public bool? RequireNew;
     internal SyncRequest Update; // A destructive choice never survives a retry or restart.
     public string Receipt = "", Message = "";
     public List<int> FailedSets = new();
@@ -101,10 +102,9 @@ internal static class Jobs
                 ProgressText = p.Summary;
                 extra?.Report(p); Changed?.Invoke();
             });
-            var receipt = await Task.Run(() => new InstallEngine(settings, assertClosed: assertClosed).Run(pool, stage, plan.Maps, plan.Root, plan.Destination, plan.Collection, local, Control, ct, progress, plan.Id, plan.Snapshot, plan.Update));
+            var receipt = await Task.Run(() => new InstallEngine(settings, assertClosed: assertClosed).Run(pool, stage, plan.Maps, plan.Root, plan.Destination, plan.Collection, local, Control, ct, progress, plan.Id, plan.Snapshot, plan.Update, plan.RequireNew));
             plan.Receipt = receipt.Id; plan.State = receipt.State; plan.FailedSets = receipt.FailedSets;
-            plan.Message = T("Установленных папок: ", "Installed folders: ") + receipt.Folders.Count(f => Directory.Exists(f.Path)) +
-                T(" · коллекция записана: ", " · collection committed: ") + (receipt.CollectionCommitted ? T("да", "yes") : T("нет", "no"));
+            plan.Message = receipt.Summary;
             try { await Task.Run(() => AppPaths.CleanCache((long)settings.CacheLimitGB * 1024 * 1024 * 1024)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CrashLog.Write(ex); }
             return receipt;
         }
@@ -144,11 +144,7 @@ internal sealed class DownloadsPage : UserControl
             if (Selected == null) return;
             var r = InstallHistory.ReadAll().FirstOrDefault(x => x.JobId == Selected.Id || x.Id == Selected.Receipt);
             if (r == null) { DarkForm.ShowMessage(FindForm(), UiText.State(Selected.State) + "\n" + Selected.Message); return; }
-            var selectedMaps = Selected.Maps; int withHash = selectedMaps.Count(m => !string.IsNullOrEmpty(m.Checksum));
-            string description = T("MD5 источника: ", "Source MD5 supplied: ") + withHash + "/" + selectedMaps.Count + "\n" + r.Pool + " / " + r.Stage + "\n" + r.Source + "\n" + r.Collection + "\n" + UiText.State(r.State) + "\n" +
-                T("Папки в Songs: ", "Folders in Songs: ") + r.Folders.Count(f => Directory.Exists(f.Path)) + "\n" + T("Коллекция записана: ", "Collection committed: ") + (r.CollectionCommitted ? T("да","yes") : T("нет","no")) +
-                "\n" + T("Ошибки: ", "Errors: ") + r.Failed + "\n" + string.Join("\n", r.Errors.Take(25)) + "\n" + string.Join("\n", r.Staging.Where(Directory.Exists)) + "\n" + r.Log;
-            DarkForm.ShowMessage(FindForm(), description);
+            InstallResult.ShowFor(this, Selected, r);
         });
         Add(page, Row(pause, cancel, retry, undo, info)); list.SelectedIndexChanged += (s, e) => UpdateState();
         FitGridPage(page, list, true);

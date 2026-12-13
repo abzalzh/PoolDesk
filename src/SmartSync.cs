@@ -146,7 +146,7 @@ internal static class SmartSync
     {
         string key = PoolSnapshot.Identity(source);
         if (string.IsNullOrEmpty(key) || !OsuLocator.Valid(root)) return new();
-        return InstallHistory.ReadAll().Where(r => !r.Undone && r.State == "Completed" && r.Snapshot?.Source == key &&
+        return InstallHistory.ReadAll().Where(r => !r.Undone && r.Applied && r.Snapshot?.Source == key &&
             r.Snapshot.Entries != null && r.Snapshot.Owned != null && string.Equals(root, r.Root, StringComparison.OrdinalIgnoreCase))
             .DistinctBy(r => (r.Collection, r.Snapshot.Scope)).ToList();
     }

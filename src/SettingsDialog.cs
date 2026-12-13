@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 
 static class UiText {
     internal static string Pick(string ru,string en) => DeskUI.T(ru, en);
-    internal static string State(string state) { if(L.English) return state; return state switch { "Queued"=>"В очереди", "Completed"=>"Завершено", "Partial"=>"Частично", "Cancelled"=>"Отменено", "Interrupted"=>"Прервано", "Removed"=>"Удалено", "Running"=>"В процессе", _=>state }; }
+    internal static string State(string state) { if(state == "AwaitingImport") return Pick("Ожидает импорта в osu!", "Waiting for osu! import"); if(L.English) return state; return state switch { "Queued"=>"В очереди", "Completed"=>"Завершено", "Partial"=>"Частично", "Cancelled"=>"Отменено", "Interrupted"=>"Прервано", "Removed"=>"Удалено", "Running"=>"В процессе", _=>state }; }
 }
 class SettingsDialog : Preferences { }
 class HistoryDialog : DarkForm {

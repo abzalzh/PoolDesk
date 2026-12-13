@@ -23,7 +23,7 @@ internal sealed class StageCheck : DarkForm
 {
     static string Caption(MapState state) => new MapMatch(state).Caption;
 
-    internal StageCheck(Stage stage, LocalInventory inventory, int errors)
+    internal StageCheck(Stage stage, LocalInventory inventory, int errors, System.Collections.Generic.HashSet<string> index = null)
     {
         Text = T("Проверка стадии", "Stage check") + " · PoolDesk";
         Font = new Font("Segoe UI", 10);
@@ -32,9 +32,12 @@ internal sealed class StageCheck : DarkForm
         MinimumSize = new Size(610, 420); Size = new Size(860, 580);
         MinimizeBox = false; ShowIcon = false;
         var files = inventory.Maps.ToLookup(x => x.Id);
-        var rows = stage.Maps.Select(map => (map, state: StageTools.Inspect(map, files))).ToList();
-        int verified = rows.Count(x => x.state == MapState.Verified);
-        int idOnly = rows.Count(x => x.state == MapState.IdOnly);
+        var rows = stage.Maps.Select(map => {
+            var match = LocalInventory.Resolve(map, files);
+            return (map, state: match.State, pending: index != null && match.Installed && !index.Contains(match.File.Hash));
+        }).ToList();
+        int verified = rows.Count(x => !x.pending && x.state == MapState.Verified);
+        int idOnly = rows.Count(x => !x.pending && x.state == MapState.IdOnly);
         int issues = rows.Count - verified - idOnly;
         var layout = Page(); layout.AutoScroll = true; Body.Controls.Add(layout);
         var heading = DeskUI.Text(stage.ToString(), 18);
@@ -59,7 +62,7 @@ internal sealed class StageCheck : DarkForm
         Add(layout, onlyIssues);
         var table = Grid(T("Слот", "Slot"), T("Трек", "Track"), T("Сложность", "Difficulty"), T("В Songs", "In Songs"));
         table.MinimumSize = new Size(0, 130);
-        table.Columns[0].FillWeight = 48; table.Columns[1].FillWeight = 165; table.Columns[3].MinimumWidth = 150;
+        table.Columns[0].FillWeight = rows.Any(x=>x.map.Round != null) ? 125 : 48; table.Columns[1].FillWeight = 165; table.Columns[3].MinimumWidth = 150;
         Add(layout, table, true);
         if (errors > 0) Add(layout, DeskUI.Text(T("Не удалось прочитать файлов: ", "Unreadable files: ") + errors, 10, Tone.Warning));
         Add(layout, DeskUI.Text(T("Без MD5 нельзя подтвердить версию. Архивы .osz ещё нужно импортировать.",
@@ -74,10 +77,10 @@ internal sealed class StageCheck : DarkForm
         void RefreshRows()
         {
             table.Rows.Clear();
-            foreach (var (map, state) in rows)
+            foreach (var (map, state, pending) in rows)
             {
-                if (onlyIssues.Checked && state is MapState.Verified or MapState.IdOnly) continue;
-                var row = table.Rows[table.Rows.Add(map.Slot, map.Song, map.Difficulty, Caption(state))];
+                if (onlyIssues.Checked && !pending && state is MapState.Verified or MapState.IdOnly) continue;
+                var row = table.Rows[table.Rows.Add(map.Round == null ? map.Slot : map.Round + " · " + map.Slot, map.Song, map.Difficulty, pending ? T("Нужен импорт","Import required") : Caption(state))];
                 row.Tag = map;
                 row.Cells[3].ToolTipText = string.Join(Environment.NewLine, files[map.Id].Take(5).Select(f => f.Path));
             }

@@ -24,9 +24,12 @@ class TransferProgress { public int Done,Total; public long Bytes,Expected,Trans
 class InstallEngine {
     readonly Action assertClosed; readonly AppSettings settings; readonly DownloadQueue downloads;
     internal InstallEngine(AppSettings settings,DownloadQueue downloads=null,Action assertClosed=null) { this.assertClosed=assertClosed??Stable.Closed; this.settings=settings; this.downloads=downloads??new DownloadQueue(); }
-    internal async Task<InstallReceipt> Run(Pool pool,Stage stage,List<Chart> maps,string root,string destination,string collection,LocalInventory inventory,DownloadControl control,CancellationToken token,IProgress<TransferProgress> progress,string jobId=null,PoolSnapshot snapshot=null,SyncRequest update=null) {
+    internal async Task<InstallReceipt> Run(Pool pool,Stage stage,List<Chart> maps,string root,string destination,string collection,LocalInventory inventory,DownloadControl control,CancellationToken token,IProgress<TransferProgress> progress,string jobId=null,PoolSnapshot snapshot=null,SyncRequest update=null,bool? requireNew=null) {
         bool install=!string.IsNullOrEmpty(root); string songs=install?Stable.Songs(root):"";
         var receipt=new InstallReceipt{Pool=pool.Name,Stage=stage.Name,Source=pool.Source,Root=root,Songs=songs,Collection=collection,JobId=jobId??""};
+        receipt.Requested = maps.DistinctBy(m => m.Key).Count();
+        receipt.WithoutChecksum = maps.Count(m => string.IsNullOrEmpty(m.Checksum));
+        var existing = new System.Collections.Concurrent.ConcurrentBag<string>();
         Directory.CreateDirectory(AppPaths.Logs); Directory.CreateDirectory(destination);
         receipt.Log=Path.Combine(AppPaths.Logs,DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+receipt.Id+".log");
         using(var file=new StreamWriter(receipt.Log,false,Encoding.UTF8)) {
@@ -71,7 +74,7 @@ class InstallEngine {
                                     batch.Add(map);
                                 }
                                 else if(!match.Installed || !LocalInventory.StillInstalled(local, map)) missing.Add(map);
-                                else { hashes.Add(local.Hash); log("EXISTING "+map.Slot+" "+map.Url+" "+local.Path); }
+                                else { lock(receipt) receipt.ActualHashes[map.Id + "/" + map.Key.Hash] = local.Hash; existing.Add(local.Hash); hashes.Add(local.Hash); log("EXISTING "+map.Slot+" "+map.Url+" "+local.Path); }
                             }
                             foreach (var (path, batch) in archives)
                             {
@@ -85,6 +88,7 @@ class InstallEngine {
                                     continue;
                                 }
                                 await Task.Run(() => InstallHistory.Extract(path, songs, group.Key, batch, receipt, token, assertClosed, verified, settings.IncludeVideo), token);
+                                lock(receipt) foreach (var m in batch) receipt.ActualHashes[m.Id + "/" + m.Key.Hash] = verified[m.Id];
                                 hashes.AddRange(batch.Select(m => verified[m.Id]));
                                 log("LOCAL ARCHIVE set=" + group.Key);
                             }
@@ -103,14 +107,19 @@ class InstallEngine {
                             if(!install&&File.Exists(target)){
                                 found=DownloadQueue.Validate(target,missing,token);
                             } else{
+                                bool cached = File.Exists(source);
                                 found=await downloads.Fetch(source,group.Key,missing,settings,control,token,(bytes,total,mirror)=>report(group.Key,bytes,total,mirror+" · "+group.First().Song),log);
+                                if (!cached) Interlocked.Increment(ref receipt.Downloads);
                                 if(!install&&!string.Equals(Path.GetFullPath(source),Path.GetFullPath(target),StringComparison.OrdinalIgnoreCase))
                                     await DownloadQueue.ExportArchive(source,target,token);
                             }
                             await control.Wait(token);
                             if(install) await Task.Run(()=>InstallHistory.Extract(target,songs,group.Key,missing,receipt,token,assertClosed,found),token);
                             hashes.AddRange(missing.Select(m=>found[m.Id]));
-                            lock(receipt) { receipt.Hashes.AddRange(hashes); receipt.Completed++; receipt.Save(); }
+                            lock(receipt) {
+                                foreach(var m in missing) receipt.ActualHashes[m.Id + "/" + m.Key.Hash] = found[m.Id];
+                                receipt.Hashes.AddRange(hashes); receipt.Completed++; receipt.Save();
+                            }
                             log("OK expected-checksums="+missing.Count(m=>!string.IsNullOrEmpty(m.Checksum))+"/"+missing.Count+" set="+group.Key+" maps="+string.Join(",",missing.Select(m=>m.Id)));
                         } catch(OperationCanceledException) when(token.IsCancellationRequested) { throw; }
                         catch(Exception ex) { lock(receipt) { receipt.Failed++; receipt.FailedSets.Add(group.Key); receipt.Errors.Add(string.Join("; ",group.Select(m=>m.Slot+" · "+m.Url))+"\n"+DeskUI.Problem(ex)); receipt.Save(); } log("ERROR set="+group.Key+" "+ex); foreach(var map in group) log(map.Slot+" "+map.Url); }
@@ -129,7 +138,7 @@ class InstallEngine {
                     if (install && snapshot != null && receipt.Failed == 0)
                     {
                         var history = InstallHistory.ReadAll();
-                        var latest = history.FirstOrDefault(r => !r.Undone && r.State=="Completed" && r.Collection==collection &&
+                        var latest = history.FirstOrDefault(r => !r.Undone && r.Applied && r.Collection==collection &&
                             string.Equals(root,r.Root,StringComparison.OrdinalIgnoreCase) && r.Snapshot?.Source == snapshot.Source && r.Snapshot.Scope == snapshot.Scope);
                         if (update != null && (latest?.Id != update.PriorId || update.Remove.Intersect(SmartSync.Shared(history, latest), StringComparer.OrdinalIgnoreCase).Any()))
                             throw new IOException(UiText.Pick("Версия пула изменилась. Повтори сравнение.", "Pool changed. Compare again."));
@@ -141,6 +150,10 @@ class InstallEngine {
                         await Task.Run(()=>CollectionStore.Mutate(root,settings.BackupCount,doc=> {
                             receipt.CollectionBefore=InstallHistory.DbSha(root);
                             token.ThrowIfCancellationRequested();
+                            var selected = CollectionStore.Target(doc, collection);
+                            if (requireNew.HasValue && requireNew.Value != (selected == null))
+                                throw new IOException(UiText.Pick("Список коллекций изменился. Повтори выбор.", "Collection list changed. Select the target again."));
+                            receipt.BeforeCount = selected?.Hashes.Count ?? 0;
                             update?.Apply(receipt, doc);
                             var change=CollectionStore.Add(doc,collection,receipt.Hashes);
                             if (receipt.Snapshot != null)
@@ -148,9 +161,19 @@ class InstallEngine {
                             receipt.CollectionCreated=change.Created; receipt.AddedHashes=change.Added;
                             receipt.CollectionAfter=Convert.ToHexString(SHA256.HashData(CollectionStore.Write(doc)));
                         },doc=> { receipt.CollectionAfter=Convert.ToHexString(SHA256.HashData(CollectionStore.Write(doc))); receipt.Save(); },()=> { assertClosed(); token.ThrowIfCancellationRequested(); }),token);
-                        receipt.CollectionCommitted=true;
+                        var saved = InputPolicy.ReadFile(Path.Combine(root, "collection.db"), 128 * 1024 * 1024);
+                        var actual = CollectionStore.Target(CollectionStore.Read(saved), collection);
+                        if (actual == null || receipt.CollectionAfter != Convert.ToHexString(SHA256.HashData(saved)) ||
+                            receipt.Hashes.Except(actual.Hashes, StringComparer.OrdinalIgnoreCase).Any())
+                            throw new IOException(UiText.Pick("Не удалось подтвердить состав коллекции после записи.", "Collection verification after writing failed."));
+                        receipt.AfterCount = actual.Hashes.Count;
+                        receipt.LocalAdded = receipt.AddedHashes.Intersect(existing, StringComparer.OrdinalIgnoreCase).Count();
+                        receipt.CollectionCommitted = true;
+                        var index = StableIndex.Read(root, token);
+                        receipt.IndexKnown = index != null;
+                        if (index != null) receipt.PendingImport = receipt.Hashes.Except(index, StringComparer.OrdinalIgnoreCase).ToList();
                     }
-                    receipt.State=receipt.Failed>0?"Partial":"Completed";
+                    receipt.State=receipt.Failed>0?"Partial":receipt.PendingImport.Count>0?"AwaitingImport":"Completed";
                     log("END installed="+receipt.Completed+" existing="+receipt.Skipped+" failed="+receipt.Failed);
                 } catch(OperationCanceledException) { receipt.State="Cancelled"; log("CANCELLED; installed files remain recorded in History"); }
                 catch(Exception ex) { receipt.State="Interrupted"; log("FATAL "+ex); throw; }

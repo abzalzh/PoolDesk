@@ -42,8 +42,18 @@ static class CollectionStore {
     }
     static void Put(BinaryWriter w,string value) { w.Write((byte)(value.Length==0 ? 0 : 11)); if(value.Length>0) w.Write(value); }
     internal static CollectionDocument Load(string root) { string path=Path.Combine(root,"collection.db"); return File.Exists(path) ? Read(InputPolicy.ReadFile(path,128*1024*1024)) : new CollectionDocument(); }
+    internal static CollectionEntry Target(CollectionDocument doc, string name)
+    {
+        string key = name.Trim().Normalize();
+        var candidates = doc.Entries.Where(x => x.Name.Trim().Normalize().Equals(key, StringComparison.OrdinalIgnoreCase)).ToList();
+        var exact = candidates.Where(x => x.Name == name).ToList();
+        if (exact.Count == 1) return exact[0];
+        if (candidates.Count != 0)
+            throw new InvalidOperationException(UiText.Pick("Похожее или повторяющееся название. Выбери точное имя или переименуй дубликат в менеджере.", "Similar or duplicate name. Select the exact name or rename the duplicate in the manager."));
+        return null;
+    }
     internal static CollectionChange Add(CollectionDocument doc,string name,IEnumerable<string> hashes) {
-        var change=new CollectionChange(); var group=doc.Entries.FirstOrDefault(x=>x.Name==name);
+        var change=new CollectionChange(); var group=Target(doc,name);
         if(group==null) { group=new CollectionEntry{Name=name}; doc.Entries.Add(group); change.Created=true; }
         var known=new HashSet<string>(group.Hashes,StringComparer.OrdinalIgnoreCase);
         foreach(string hash in hashes) if(known.Add(hash)) { group.Hashes.Add(hash); change.Added.Add(hash); }

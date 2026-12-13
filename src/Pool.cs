@@ -17,7 +17,8 @@ using System.Windows.Forms;
 class Chart {
     public int Id, Set;
     internal (int Set, int Id, string Hash) Key => (Set, Id, (Checksum ?? "").ToLowerInvariant());
-    public string Slot, Song, Difficulty;
+    public string Slot, Song, Difficulty, Round;
+    internal Chart InRound(string name) { var copy = (Chart)MemberwiseClone(); copy.Round = name; return copy; }
     public long? DownloadBytes;
     public double? Stars, CS, AR, OD, HP, BPM, Length;
     public string Creator, Mode, Status, Checksum;

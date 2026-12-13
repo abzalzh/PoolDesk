@@ -161,7 +161,7 @@ class Window : DarkForm {
         toolbar.Controls.Add(stageActions); stageActions.Click+=async(s,e)=>{
             var chosen = ListedMaps(true);
             if(stages.SelectedItem == null) return;
-            int op=Choice.Pick(this,UiText.Pick("Выбрано карт: ", "Selected maps: ") + chosen.Count,new[]{UiText.Pick("Установить выбранные","Install selected"),UiText.Pick("Скачать выбранные .osz","Download selected .osz"),UiText.Pick("Скачать всю стадию .osz","Download stage .osz"), UiText.Pick("Установить весь турнир в одну коллекцию","Install all stages to one collection")});
+            int op=Choice.Pick(this,UiText.Pick("Выбрано карт: ", "Selected maps: ") + chosen.Count,new[]{UiText.Pick("Установить выбранные","Install selected"),UiText.Pick("Скачать выбранные .osz","Download selected .osz"),UiText.Pick("Скачать всю стадию .osz","Download stage .osz"), UiText.Pick("Установить весь турнир в одну коллекцию","Install all stages to one collection"), UiText.Pick("Проверить весь турнир","Check entire tournament"), UiText.Pick("Скачать только недостающие","Download missing only"), UiText.Pick("Восстановить коллекцию","Repair collection")});
             if(op is 0 or 1 && chosen.Count==0) {DarkForm.ShowMessage(this,UiText.Pick("Выбери карты в таблице (Ctrl или Shift).","Select difficulties in the table (Ctrl or Shift)."));return;}
             if(op==0){string dest=DeskUI.Ask(this,L.T("Название коллекции"),collection.Text);if(dest!=null)await Transfer(true,null,dest,chosen);}
             if(op==1)await Transfer(false,null,null,chosen);
@@ -170,16 +170,11 @@ class Window : DarkForm {
                 string dest=DeskUI.Ask(this,L.T("Название коллекции"),pool.Name);
                 if(dest!=null) await Transfer(true, selectedCollectionName:dest, wholePool:true);
             }
+            if (op == 4) await CheckStage(true);
+            if (op == 5) await Transfer(true, wholePool:true, missingOnly:true);
+            if (op == 6) await Batch(true);
         };
-        slot.Click+=async delegate {
-            if(pool == null) return;
-            var slots = pool.SlotNames();
-            if(slots.Length == 0) { DarkForm.ShowMessage(this,UiText.Pick("В этом пуле нет слотов.","This pool has no slots.")); return; }
-            int i = Choice.Pick(this,UiText.Pick("Слот из всех стадий", "Slot from all stages"),slots);
-            if(i < 0) return;
-            string name = Choice.CollectionName(this,pool.Name + " · " + slots[i],pool.SelectSlot(slots[i]).Maps.Count);
-            if(name != null) await Transfer(true,slots[i],name);
-        };
+        slot.Click += async delegate { await Batch(false); };
         count.AutoSize = true; count.ForeColor = Muted; count.Margin = new Padding(4,9,8,0); page.Controls.Add(toolbar,0,3);
         notice.AutoSize = true; notice.LinkColor = Warn; notice.ActiveLinkColor = Ink; notice.VisitedLinkColor = Warn;
         notice.Margin = new Padding(0,0,0,12); notice.Visible = false;
@@ -292,7 +287,7 @@ class Window : DarkForm {
         shareStage.Text = UiText.Pick("Скопировать ссылки", "Copy links");
         files.Text = UiText.Pick("Файл…","File…");
         languageButton.Text = L.English ? "English" : "Русский";
-        recent.Text=UiText.Pick("Недавние","Recent pools"); slot.Text=UiText.Pick("Установить слот","Install slot"); stagePicker.Text=stages.SelectedItem?.ToString()??L.T("Стадия турнира");
+        recent.Text=UiText.Pick("Недавние","Recent pools"); slot.Text=UiText.Pick("Стадии и слоты","Stages and slots"); stagePicker.Text=stages.SelectedItem?.ToString()??L.T("Стадия турнира");
         mapSearch.PlaceholderText = mapSearch.AccessibleName = UiText.Pick("Слот, трек, маппер или ID", "Slot, track, mapper or ID");
         slotFamily.AccessibleName = UiText.Pick("Группа слотов", "Slot group");
         if (slotFamily.Items.Count == 0) slotFamily.Items.Add("");
@@ -491,9 +486,58 @@ class Window : DarkForm {
         status.Text = UiText.Pick("Скопировано строк: ", "Copied rows: ") + maps.Count;
     }
 
-    Task CheckStage() => Run(async () =>
+    Task Batch(bool repair) => Run(async () =>
+    {
+        if (pool == null) return;
+        string root = DeskUI.StableRoot(this);
+        if (root == null) return;
+        Stable.Closed();
+        using var scan = new CancellationTokenSource();
+        transferCancel = scan; cancelButton.Visible = true;
+        transferControl = new DownloadControl();
+        try
+        {
+            status.Text = UiText.Pick("Проверяю карты и коллекции…", "Checking maps and collections…");
+            var doc = await Task.Run(() => CollectionStore.Load(root), scan.Token);
+            var inv = await Task.Run(() => LocalInventory.Scan(Stable.Songs(root), scan.Token, _ => {}), scan.Token);
+            using var picker = new PoolBatch(pool, doc, inv, repair);
+            if (picker.ShowDialog(TopLevelControl) != DialogResult.OK) { status.Text = ""; return; }
+            var reports = new List<string>();
+            bar.Visible = pauseButton.Visible = true;
+            pauseButton.Text = UiText.Pick("Пауза","Pause");
+            foreach (var batch in picker.Groups)
+            {
+                scan.Token.ThrowIfCancellationRequested();
+                var plan = new BatchPlan { Name = pool.Name, Source = pool.Source, Root = root, Destination = AppPaths.Cache,
+                    Stage = string.Join(", ",batch.Maps.Select(m=>m.Round).Distinct()), Collection = batch.Name,
+                    Maps = batch.Maps, RequireNew = batch.Create };
+                var progress = new Progress<TransferProgress>(p => {
+                    if (IsDisposed || transferCancel != scan) return;
+                    bar.Maximum = Math.Max(1,p.Total); bar.Value = p.Done;
+                    status.Text = batch.Name + " · " + p.Summary;
+                });
+                var receipt = await Jobs.Run(plan, inv, transferControl, scan.Token, progress);
+                inv = null;
+                reports.Add(UiText.State(receipt.State) + " · " + receipt.Summary);
+                if (picker.Groups.Count == 1) InstallResult.ShowFor(this, plan, receipt);
+                if (receipt.State == "Cancelled") break;
+            }
+            await CheckLocalMaps();
+            status.Text = string.Join("   ", reports);
+            if (picker.Groups.Count > 1) DarkForm.ShowMessage(this, string.Join("\n", reports) + "\n\n" +
+                UiText.Pick("Отчёты и копии .osz доступны в «Загрузки → Подробности».","For reports and .osz copies, open Downloads → Details."));
+        }
+        finally
+        {
+            bar.Visible = pauseButton.Visible = cancelButton.Visible = false;
+            transferControl.Resume(); transferControl = null; transferCancel = null;
+        }
+    });
+
+    Task CheckStage(bool whole = false) => Run(async () =>
     {
         if (stages.SelectedItem is not Stage stage) return;
+        if (whole) stage = new Stage { Name = pool.Name, Maps = pool.Stages.SelectMany(s=>s.Maps.Select(m=>m.InRound(s.Name))).ToList() };
         var root = DeskUI.StableRoot(this);
         if (root == null) return;
         using var scan = new CancellationTokenSource();
@@ -507,7 +551,7 @@ class Window : DarkForm {
             scan.Token.ThrowIfCancellationRequested();
             status.Text = UiText.Pick("Проверка завершена · ", "Check complete · ") + stage;
             indexing?.Cancel(); library = inventory; RefreshPresence();
-            using var report = new StageCheck(stage, inventory, errors);
+            using var report = new StageCheck(stage, inventory, errors, await Task.Run(() => StableIndex.Read(root, scan.Token)));
             report.ShowDialog(TopLevelControl);
         }
         finally { transferCancel = null; cancelButton.Visible = false; }
@@ -532,14 +576,15 @@ class Window : DarkForm {
             NoticeSound.Play(true); DarkForm.ShowMessage(this,problem);
         } finally { busy = false; Toggle(); }
     }
-    async Task Transfer(bool install,string selectedSlot=null,string selectedCollectionName=null,List<Chart> selection=null,bool wholePool=false) {
+    async Task Transfer(bool install,string selectedSlot=null,string selectedCollectionName=null,List<Chart> selection=null,bool wholePool=false,bool missingOnly=false) {
         await Run(async delegate {
             var stage=selectedSlot == null ? stages.SelectedItem as Stage : pool?.SelectSlot(selectedSlot); if(stage==null) return;
             var settings=AppSettings.Current.Copy();
             string name=collection.Text.Trim(); bool merge=install&&(create.Checked||selectedCollectionName!=null);
             if(selectedCollectionName!=null) name=(selectedCollectionName ?? "").Trim();
+            if (missingOnly) merge=false;
             if(merge&&name.Length==0) throw new IOException(L.T("Введи название коллекции."));
-            if (wholePool) stage = new Stage { Name = UiText.Pick("Все стадии", "All stages"), Maps = pool.Stages.SelectMany(s => s.Maps).ToList() };
+            if (wholePool) stage = new Stage { Name = UiText.Pick("Все стадии", "All stages"), Maps = pool.Stages.SelectMany(s => s.Maps.Select(m=>m.InRound(s.Name))).ToList() };
             var maps=selection??(install?stage.Maps:pool.Stages.SelectMany(x=>x.Maps).ToList());
             string root="",destination="";
             if(install) {
@@ -562,6 +607,12 @@ class Window : DarkForm {
                 if(install) {
                     status.Text=UiText.Pick("Проверяю установленные карты…","Scanning installed maps…");
                     inventory=await Task.Run(()=>LocalInventory.Scan(Stable.Songs(root),token,_=>{}),token);
+                    if (missingOnly)
+                    {
+                        maps = maps.Where(m => !inventory.Match(m).Installed).ToList();
+                        if (maps.Count == 0) { status.Text = UiText.Pick("Все файлы уже в Songs. Для проверки импорта выбери «Проверить весь турнир».", "All files in Songs. Use Check entire tournament to verify import."); return; }
+                        if (!DeskUI.Confirm(this, UiText.Pick("Добавить в Songs без изменения коллекций? Карт", "Install into Songs without changing collections? Maps") + " · " + maps.Count)) return;
+                    }
                     var different=maps.Where(m=>m.Available&&inventory.Different(m)).ToList();
                     if(different.Count>0) {
                         string message=UiText.Pick("Установлены другие версии карт: ","Different map versions installed: ")+different.Count+"\n"+
@@ -579,15 +630,13 @@ class Window : DarkForm {
                     status.Text=p.Summary;
                 });
                 var plan=new BatchPlan{Name=pool.Name,Stage=stage.Name,Source=pool.Source,Root=root,Destination=destination,Collection=merge?name:"",Maps=maps};
-                if (install && selection == null && selectedSlot == null && (wholePool || pool.Stages.Count(s => s.Name == stage.Name) == 1 && !string.IsNullOrWhiteSpace(stage.Name)))
+                if (install && !missingOnly && selection == null && selectedSlot == null && (wholePool || pool.Stages.Count(s => s.Name == stage.Name) == 1 && !string.IsNullOrWhiteSpace(stage.Name)))
                     plan.Snapshot = PoolSnapshot.Capture(pool, wholePool ? "" : stage.Name);
                 var receipt=await Jobs.Run(plan,inventory,transferControl,token,progress);
                 if (install) await CheckLocalMaps();
-                status.Text=UiText.Pick("Готово: ","Completed: ")+receipt.Completed+UiText.Pick(" · уже установлено: "," · already installed: ")+receipt.Skipped+
-                    UiText.Pick(" · ошибок: "," · errors: ")+receipt.Failed+" · "+UiText.State(receipt.State);
-                NoticeSound.Play(receipt.Failed>0||receipt.State!="Completed");
-                DarkForm.ShowMessage(this,status.Text+"\n"+string.Join("\n\n",receipt.Errors.Take(20))+"\n"+plan.Message+"\n"+UiText.Pick("Журнал: ","Log: ")+receipt.Log+"\n"+
-                    UiText.Pick("Для отката открой «Загрузки → История и откат». В osu! открой выбор песни и при необходимости нажми F5.","Use Downloads → History and rollback to undo. Open song selection in osu! and press F5 if needed."));
+                status.Text = UiText.State(receipt.State) + " · " + receipt.Summary;
+                NoticeSound.Play(!receipt.Applied);
+                InstallResult.ShowFor(this, plan, receipt);
 
             } finally {
                 bar.Visible=pauseButton.Visible=cancelButton.Visible=false; transferControl?.Resume(); transferCancel.Dispose(); transferCancel=null; transferControl=null;
