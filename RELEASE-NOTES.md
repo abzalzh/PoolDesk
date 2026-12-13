@@ -1,28 +1,30 @@
-# PoolDesk 2.4.1 · Windows x64
+# PoolDesk 2.5.0 · Windows x64
 
-Компактное меню, единый цвет заголовка и один переключатель анимации меню и фона.
-
-Compact navigation, matching window controls and one switch for menu and background motion.
-
-## 2.4.0
-
-## Русский
-
-**Обновляй маппул без повторной загрузки всех карт.** Установи стадию или турнир, открой тот же источник после изменений и выбери Smart Sync. В окне сравнения видны замены слотов и версий. Устаревшие записи остаются в коллекции, пока ты явно не подтвердишь их удаление. Существующие файлы Songs и история тренировок сохраняются.
-
-- **Проверка стадии** отличает установленную сложность от архива, показывает расхождения MD5 и позволяет скопировать список проблемных слотов для команды. Если MD5 отсутствует, проверить версию по одному ID невозможно.
-- **Коллекции и турниры** получили контекстное меню. Открывай папку, копируй ссылки и ID, слушай локальные MP3/WAV, добавляй отдельные карты в проект. Ускорены фильтрация и повторное чтение индекса.
-- **Тренировки** показывают очередь приоритетных слотов. Импорт из временной копии scores.db распознаёт однозначные совпадения MD5 в osu!standard. Выбери игрока, проверь результаты и подтверди добавление. ScoreV1 и ScoreV2 разделены.
-- **Интерфейс** сохраняет фильтры и отметки при смене языка. На главной можно продолжить турнир, открыть проект и проверить статус загрузки.
-
-Для обновления закрой PoolDesk и запусти **PoolDesk-2.4.0-Setup.exe**. Portable-версию **PoolDesk-2.4.0-win-x64.zip** распакуй в отдельную папку. Сверь SHA-256 с **SHA256SUMS.txt**. Сборки без цифровой подписи. Обе используют профиль `%LOCALAPPDATA%\PoolDesk`. Перед записью в игру закрой osu!stable. Для установки из версии 2.3.0 создай первый снимок повторной установкой полной стадии или турнира.
+[English](#english) · [Русский](#русский) · [README](README.md) · [Test report](TEST-REPORT.md)
 
 ## English
 
-Reopen a previously installed stage or tournament and choose **Smart Sync** to preview changes. Only added or changed maps are queued. Collection removal is opt-in. Songs files and practice history stay intact. Create the first snapshot in 2.4.0 by installing a complete stage or tournament.
+### Repair a partial pool
 
-Stage checks distinguish verified difficulties, ID-only matches, archives and conflicts. Share missing slots, open a local folder, preview audio or add a difficulty to a project from the context menu. The practice queue prioritises underplayed or inconsistent maps. Optional read-only scores.db import previews exact osu!standard MD5 matches and keeps ScoreV1 and ScoreV2 separate. Change language without restarting.
+Close osu!stable, reopen a tournament and choose **Actions → Repair collection**. Pick the exact collection and the slots you want to restore. PoolDesk checks local files, links existing difficulties and downloads missing revisions where available. It reads the saved collection back and checks the stable index.
 
-Close PoolDesk and run **PoolDesk-2.4.0-Setup.exe**, or extract **PoolDesk-2.4.0-win-x64.zip** to a new directory and start PoolDesk.exe. Both unsigned builds use the same local profile. Check **SHA256SUMS.txt** and close osu!stable before modifying collections.
+If the report says **Waiting for osu! import**, open song select and press F5. For unchanged PoolDesk folders, **Downloads → Details → Prepare .osz** makes separate import copies. Drag them into stable if needed. Close the game before checking again. A matching MD5 in the index does not test audio or playability.
 
-PoolDesk is an independent, unofficial project. It is not affiliated with ppy or osu!Collector. See the README for the AI disclosure and third-party acknowledgements.
+### Also in this version
+
+- Select rounds and slots together, split collections by slot, check a whole tournament and download missing files only.
+- Compare your roster in **Training sheets → Team sheet**. Double-click a cell to add a run. View five metrics, a score graph, a median-based lineup and CSV export.
+- Back up saved data as a ZIP, check mirrors, cap aggregate transfer speed and export an individual job report. Drop CSV and JSON files on the main window.
+- Check for a stable update, review the notes, download Setup and verify it before choosing when to run it. Portable users can keep using ZIP builds. Daily checks are optional.
+
+Back up before upgrading. Install Setup over the previous installation or extract the full portable ZIP into a new directory. Existing user data stays under %LOCALAPPDATA%\PoolDesk. No changes to the project format are required. The release files are unsigned unless the distributor explicitly signs them. Compare their SHA-256 with the manifest from the same build.
+
+## Русский
+
+Закрой игру и выбери **Турнирные пулы → Действия… → Восстановить коллекцию**. Укажи точное имя старой коллекции, стадии и слоты. После записи PoolDesk сверит коллекцию и индекс игры. Если нужен импорт, нажми F5 на выборе песни. Для неизменённых папок PoolDesk можно подготовить копии .osz через **Загрузки → Подробности**, затем перетащить в игру. После закрытия клиента проверь турнир ещё раз.
+
+В **Стадии и слоты** выбирай несколько раундов и разделяй карты по коллекциям. В тренировках открой **Таблица**, чтобы сравнить игроков, добавить попытку двойным щелчком и выгрузить результаты в CSV. В настройках появились резервная копия ZIP, тест зеркал, ограничение суммарной скорости и загрузка обновлений прямо в приложении.
+
+Перед обновлением сохрани копию данных. Запусти Setup или распакуй portable в новую папку. Профиль, проекты, история и коллекции сохраняются. Установка свежей версии поверх portable запускает обычный установщик Windows. Проверка обновлений видит только опубликованные стабильные выпуски.
+
+Спасибо **FunOrange** и команде [osu!Collector](https://osucollector.com/) за поддержку сервиса. PoolDesk остаётся независимым неофициальным проектом. [Уведомления об ИИ, лицензиях и статусе проекта](README.md#неофициальный-проект).
