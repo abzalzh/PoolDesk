@@ -21,7 +21,22 @@ partial class TestRunner
         internal Callback(Action<TransferProgress> callback) { this.callback = callback; }
         public void Report(TransferProgress value) => callback(value);
     }
-    static void Snap(Form f, string name) { using var b = new Bitmap(f.Width, f.Height); f.DrawToBitmap(b, new Rectangle(Point.Empty, f.Size)); b.Save(Path.Combine(root, name + ".png")); }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
+    static void Snap(Form f, string name)
+    {
+        using var b = new Bitmap(f.Width, f.Height);
+        // DrawToBitmap reverses sibling order for overlapping WinForms controls.
+        if (name.Contains("menu"))
+        {
+            using var g = Graphics.FromImage(b);
+            var dc = g.GetHdc();
+            try { Check(PrintWindow(f.Handle, dc, 2), "menu capture"); }
+            finally { g.ReleaseHdc(dc); }
+        }
+        else f.DrawToBitmap(b, new Rectangle(Point.Empty, f.Size));
+        b.Save(Path.Combine(root, name + ".png"));
+    }
     static IEnumerable<Control> Descendants(Control c) => c.Controls.Cast<Control>().SelectMany(child => new[] { child }.Concat(Descendants(child)));
     static double Contrast(Color x, Color y)
     {
@@ -110,7 +125,32 @@ partial class TestRunner
             foreach (var theme in new[] { "Dark", "Light", "Purple", "System" })
             {
                 AppSettings.Current.Theme = theme; ThemeManager.Apply(shell); shell.Navigate(0); Application.DoEvents(); Snap(shell, "home-" + theme);
-                shell.ToggleMenu(); Application.DoEvents(); if (theme == "Light" || theme == "Dark") Snap(shell, "menu-" + theme); shell.ToggleMenu();
+                shell.ToggleMenu(); Application.DoEvents();
+                var drawer = (FlowLayoutPanel)typeof(Shell).GetField("drawer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(shell);
+                var first = drawer.Controls.OfType<Button>().First();
+                Check(drawer.Left == 0 && Math.Abs(drawer.ClientSize.Width - first.Right - first.Left) <= 3, "balanced menu gutters");
+                Check(shell.CaptionActions.Controls.OfType<CaptionButton>().All(b => b.BackColor == shell.CaptionActions.Parent.BackColor), "caption matches title bar");
+                if (theme == "Light" || theme == "Dark") Snap(shell, "menu-" + theme);
+                shell.ToggleMenu();
+                if (theme == "Dark")
+                {
+                    AppSettings.Current.Motion = true;
+                    shell.Navigate(1);
+                    shell.ToggleMenu();
+                    int width = drawer.Width, previous = drawer.Left;
+                    long until = Environment.TickCount64 + 1500;
+                    while (drawer.Left < 0 && Environment.TickCount64 < until)
+                    {
+                        Application.DoEvents();
+                        Check(drawer.Width == width && drawer.Left >= previous, "drawer moved backwards or resized");
+                        previous = drawer.Left;
+                        Thread.Sleep(5);
+                    }
+                    Check(drawer.Visible && drawer.Left == 0 && drawer.Parent.Controls.GetChildIndex(drawer) == 0, "menu did not finish opening");
+                    Snap(shell, "collection-menu");
+                    shell.ToggleMenu();
+                    AppSettings.Current.Motion = false;
+                }
                 foreach (int i in new[] { 1, 2, 3, 4, 5 })
                 {
                     shell.Navigate(i); Application.DoEvents();

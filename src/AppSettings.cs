@@ -48,22 +48,37 @@ class AppSettings {
     internal static AppSettings Current = new AppSettings();
     public string OsuFolder="";
     public string NamePattern="{pool} — {stage}";
+    public string SlotPattern="{pool} · {slot}";
+    public bool AutoUpdates=true, AutoMirror;
+    public decimal SpeedMiB;
     public int ParallelDownloads=3;
     public int Attempts=3;
     public int BackupCount=10;
     public int CacheLimitGB=5;
     public bool Sounds=true;
     public bool IncludeVideo=false;
-    public string Theme="System";
-    public bool Geometry=true;
+    public string Theme="System", Language="";
+    internal AppSettings Copy()
+    {
+        var clone = (AppSettings)MemberwiseClone();
+        clone.Mirrors = new List<string>(Mirrors);
+        return clone;
+    }
+    internal void Apply()
+    {
+        Save();
+        Current = this;
+    }
     public bool Motion=true;
     public List<string> Mirrors=new List<string>{"Nerinyan","Catboy","Sayobot"};
     internal void Validate() {
         if(string.IsNullOrWhiteSpace(NamePattern))NamePattern="{pool} — {stage}";
+        if (string.IsNullOrWhiteSpace(SlotPattern) || !SlotPattern.Contains("{slot}")) SlotPattern="{pool} · {slot}";
+        SpeedMiB = Math.Clamp(SpeedMiB, 0, 10000);
         ParallelDownloads=Math.Clamp(ParallelDownloads,1,6); Attempts=Math.Clamp(Attempts,1,5);
         BackupCount=Math.Clamp(BackupCount,3,50); CacheLimitGB=Math.Clamp(CacheLimitGB,1,50);
         if(!Palette.Themes.Contains(Theme)) Theme="System";
-        Mirrors=(Mirrors??new List<string>()).Where(x=>DownloadQueue.Mirrors.ContainsKey(x)).Distinct().ToList();
+        Mirrors=(Mirrors??new List<string>()).Where(x=>x != null && DownloadQueue.Mirrors.ContainsKey(x)).Distinct().ToList();
         foreach(var key in DownloadQueue.Mirrors.Keys) if(!Mirrors.Contains(key)) Mirrors.Add(key);
     }
     internal static void Load() {

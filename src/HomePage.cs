@@ -46,18 +46,40 @@ internal sealed class WorkspaceButton : Button
     readonly DeskIcon icon;
     readonly bool compact;
     readonly Font titleFont;
-    bool hover;
-    internal bool Current;
+    bool hover, active, pressed;
+    double highlight;
+    readonly Timer fade = new() { Interval = Design.SlideFrame };
+    [System.ComponentModel.DefaultValue(false)]
+    internal bool Current
+    {
+        get => active;
+        set
+        {
+            if (active == value) return;
+            active = value;
+            if (Visible && Design.Animate) fade.Start();
+            else { fade.Stop(); highlight = active ? 1 : 0; }
+            Invalidate();
+        }
+    }
     internal WorkspaceButton(DeskIcon icon, string title, string detail, Action open, bool compact = false)
     {
         this.icon = icon; this.compact = compact;
+        fade.Tick += (_,_) => {
+            double end = active ? 1 : 0;
+            highlight += (end - highlight) * 0.38;
+            if (Math.Abs(end - highlight) < 0.035 || !Visible || !Design.Animate) { highlight = end; fade.Stop(); }
+            Invalidate();
+        };
+        MouseDown += (_,_) => { pressed=true; Invalidate(); };
+        MouseCaptureChanged += (_,_) => { pressed=false; Invalidate(); };
         Text = AccessibleName = title; AccessibleDescription = detail;
         Font = new Font("Segoe UI", 10); titleFont = new Font("Segoe UI Semibold", 11);
         Dock = DockStyle.Fill; Cursor = Cursors.Hand; FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0;
         Margin = new Padding(0, 0, 0, 6); DoubleBuffered = true;
         Click += (s, e) => Guard(this, open);
     }
-    protected override void Dispose(bool disposing) { if (disposing) titleFont.Dispose(); base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { titleFont.Dispose(); fade.Dispose(); } base.Dispose(disposing); }
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
     protected override void OnPaint(PaintEventArgs e)
@@ -69,15 +91,15 @@ internal sealed class WorkspaceButton : Button
         var bounds = Rectangle.Inflate(ClientRectangle, -1, -1);
         if (bounds.Width < 4 || bounds.Height < 4) return;
         using var shape = new GraphicsPath();
-        shape.AddRoundedRectangle(bounds, new Size(U(10), U(10)));
-        using var fill = new SolidBrush(Current || hover ? p.Selected : compact ? p.Canvas : p.Surface);
+        shape.AddRoundedRectangle(bounds, new Size(U(Design.Radius), U(Design.Radius)));
+        using var fill = new SolidBrush(pressed ? p.Stroke : hover ? p.Selected : Design.Blend(compact ? p.Canvas : p.Surface, p.Selected, highlight));
         g.FillPath(fill, shape);
         if (!compact || Focused && ShowFocusCues)
         {
             using var border = new Pen(Focused && ShowFocusCues ? p.Accent : p.Stroke, Focused && ShowFocusCues ? 2f : 1f);
             g.DrawPath(border, shape);
         }
-        var glyph = new Rectangle(compact ? (Width - U(22)) / 2 : U(16), (Height - U(22)) / 2, U(22), U(22));
+        var glyph = new Rectangle(compact ? (Width - U(Design.Icon)) / 2 : U(16), (Height - U(Design.Icon)) / 2, U(Design.Icon), U(Design.Icon));
         NavigationIcon.Draw(g, icon, glyph, compact && !Current && !hover ? p.Muted : p.Accent);
         if (compact) return;
         var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
@@ -96,7 +118,7 @@ internal sealed class BeatmapArt : GeometryPanel
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        if (!AppSettings.Current.Geometry || Width < 1 || Height < 1) return;
+        if (Width < 1 || Height < 1) return;
         var g = e.Graphics; var p = Palette.Current; var state = g.Save();
         float scale = Math.Min(Width / 290f, Height / 178f);
         g.TranslateTransform((Width - 290 * scale) / 2, (Height - 178 * scale) / 2);
@@ -116,7 +138,15 @@ internal sealed class BeatmapArt : GeometryPanel
             g.DrawEllipse(ring, point.X - 13, point.Y - 13, 26, 26);
         }
         using var timing = new Pen(Color.FromArgb(105, p.Accent), 1.6f);
-        g.DrawEllipse(timing, 219, 80, 60, 60); g.DrawEllipse(timing, 20, 94, 48, 48);
+        float pulse = (float)Math.Sin(Phase * 2.6) * 4;
+        g.DrawEllipse(timing, 219 - pulse, 80 - pulse, 60 + 2 * pulse, 60 + 2 * pulse);
+        g.DrawEllipse(timing, 20 + pulse, 94 + pulse, 48 - 2 * pulse, 48 - 2 * pulse);
+        // Follow the cubic curve of the slider body.
+        float t = (float)(0.5 - 0.5 * Math.Cos(Phase * 1.6)), u = 1 - t;
+        float xPos = 44*u*u*u + 303*u*u*t + 339*u*t*t + 177*t*t*t;
+        float yPos = 118*u*u*u + 480*u*u*t + 57*u*t*t + 63*t*t*t;
+        using var ball = new SolidBrush(p.Accent);
+        g.FillEllipse(ball, xPos - 5, yPos - 5, 10, 10);
         g.Restore(state);
     }
 }
@@ -129,22 +159,37 @@ internal sealed class HomePage : UserControl
     readonly Action<RecentPool> openRecent;
     readonly WorkspaceButton library, practice, downloads;
     string projectId, jobId;
+    readonly ToolTip tips = new();
+    readonly LinkLabel resume = new() { AutoSize = false, Dock = DockStyle.Top, Height = 28, AutoEllipsis = true, UseMnemonic = false,
+        LinkBehavior = LinkBehavior.HoverUnderline, Visible = false, Margin = new Padding(0, 3, 0, 0) };
+    RecentPool lastTournament;
+    internal void RefreshJob()
+    {
+        if (Jobs.Active == null) return;
+        jobId = Jobs.Active.Id;
+        downloads.Text = downloads.AccessibleName = Jobs.Active.Name;
+        downloads.AccessibleDescription = Jobs.Control?.Paused == true ? T("На паузе", "Paused") : Jobs.ProgressText;
+        tips.SetToolTip(downloads, downloads.Text + "\n" + downloads.AccessibleDescription);
+        downloads.Invalidate();
+    }
     internal readonly LinkLabel GameStatus = new() { AutoSize = true, Margin = new Padding(0, 10, 0, 4), LinkBehavior = LinkBehavior.HoverUnderline };
     int revision;
 
     internal HomePage(Action<int> navigate, Action<RecentPool> openRecent, Action<string> openProject, Action<string> openJob, Action settings)
     {
         this.openRecent = openRecent;
+        Disposed += (_, _) => tips.Dispose();
+        resume.LinkClicked += (_, _) => { if (lastTournament != null) openRecent(lastTournament); };
         Dock = DockStyle.Fill; AutoScroll = true;
         var stack = Page(); stack.Dock = DockStyle.Top; stack.AutoSize = true; stack.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        stack.Padding = new Padding(22, 16, 22, 18); Controls.Add(stack);
+        stack.Padding = new Padding(Design.Inset, 12, Design.Inset, 16); Controls.Add(stack);
         var hero = ThemeManager.Mark(new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Padding = new Padding(0), Margin = new Padding(0, 0, 0, 14) }, Tone.Surface);
         hero.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 63)); hero.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 37));
-        var copy = ThemeManager.Mark(new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, Padding = new Padding(24, 18, 0, 18), Margin = Padding.Empty }, Tone.Surface);
+        var copy = ThemeManager.Mark(new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, Padding = new Padding(20, 12, 0, 12), Margin = Padding.Empty }, Tone.Surface);
         copy.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); hero.Controls.Add(copy, 0, 0);
-        Add(copy, DeskUI.Text(T("Маппулы и коллекции", "Mappools and collections"), 25));
+        Add(copy, DeskUI.Text(T("Маппулы и коллекции", "Mappools and collections"), 19));
         var hint = DeskUI.Text(T("Открой ссылку osu!Collector или импортируй пул из файла.", "Open an osu!Collector link or import a pool from a file."), 11, Tone.Muted);
-        Add(copy, hint);
+        Add(copy, hint); Add(copy, resume);
         var actions = ThemeManager.Mark(Row(Button(T("Открыть турнир", "Open tournament"), () => navigate(2), true), Button(T("Скачать коллекцию", "Download collection"), () => navigate(1))), Tone.Surface);
         actions.Margin = new Padding(0, 8, 0, 0); Add(copy, actions);
         hero.Controls.Add(ThemeManager.Mark(art, Tone.Raised), 1, 0); Add(stack, hero);
@@ -155,12 +200,16 @@ internal sealed class HomePage : UserControl
         library.Margin = new Padding(0, 0, 4, 0); practice.Margin = new Padding(4, 0, 0, 0); Add(stack, shortcuts);
         var activity = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 14, 0, 0) };
         activity.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 59)); activity.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 41));
-        var heading = DeskUI.Text(T("Недавно открытые", "Recently opened"), 16); activity.Controls.Add(heading, 0, 0);
-        activity.Controls.Add(DeskUI.Text(T("Загрузки", "Downloads"), 16), 1, 0);
+        var heading = DeskUI.Text(T("Недавно открытые", "Recently opened"), Design.Section); activity.Controls.Add(heading, 0, 0);
+        activity.Controls.Add(DeskUI.Text(T("Загрузки", "Downloads"), Design.Section), 1, 0);
         recent.Margin = new Padding(0, 0, 8, 0); recent.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); activity.Controls.Add(recent, 0, 1);
         downloads = new WorkspaceButton(DeskIcon.Downloads, T("Центр загрузок", "Download center"), T("Очередь пуста", "Queue is empty"), () => openJob(jobId));
         downloads.Dock = DockStyle.Top; downloads.Height = 57; activity.Controls.Add(downloads, 1, 1);
         Add(stack, activity); Add(stack, GameStatus);
+        recent.AutoSize = false;
+        activity.RowCount = 2;
+        activity.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        activity.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         GameStatus.LinkClicked += (s, e) => settings();
         void Fit()
         {
@@ -171,13 +220,20 @@ internal sealed class HomePage : UserControl
         Resize += (s, e) => Fit(); copy.Resize += (s, e) => hint.MaximumSize = new Size(Math.Max(1, copy.ClientSize.Width - copy.Padding.Horizontal - hint.Margin.Horizontal), 0);
         VisibleChanged += (s, e) => { if (Visible) _ = RefreshRecent(); };
     }
+    internal void ApplyLanguage()
+    {
+        library.Text = library.AccessibleName = T("Мои коллекции", "My collections");
+        library.AccessibleDescription = T("Карты и резервные копии osu!stable", "osu!stable maps and backups");
+        practice.Text = practice.AccessibleName = T("Тренировки", "Training sheets");
+        _ = RefreshRecent();
+    }
     internal void RefreshMotion() => art.RefreshMotion();
     internal async Task RefreshRecent()
     {
         int request = ++revision;
         var snapshot = await Task.Run(() =>
         {
-            var items = RecentPool.Read().Take(3).ToArray();
+            var items = RecentPool.Read().ToArray();
             BatchPlan job = null; TrainingProject project = null;
             try { job = Jobs.Read(1).FirstOrDefault(); } catch (Exception ex) { CrashLog.Write(ex); }
             try
@@ -193,22 +249,31 @@ internal sealed class HomePage : UserControl
         });
         if (IsDisposed || request != revision) return;
         var (items, job, project) = snapshot;
+        lastTournament = items.FirstOrDefault(x => x.PageIndex == 2);
+        resume.Visible = lastTournament != null;
+        resume.Text = T("Продолжить турнир · ", "Continue tournament · ") + lastTournament?.Name;
+        tips.SetToolTip(resume, resume.Text);
         job = Jobs.Active ?? job; jobId = job?.Id; projectId = project?.Id;
         downloads.Text = downloads.AccessibleName = string.IsNullOrWhiteSpace(job?.Name) ? T("Центр загрузок", "Download center") : job.Name;
         downloads.AccessibleDescription = job == null ? T("Очередь пуста", "Queue is empty") : UiText.State(job.State);
         practice.AccessibleDescription = project == null ? T("Проекты, попытки и состав команды", "Projects, attempts and team lineups") : T("Продолжить · ", "Continue · ") + project.Name;
+        tips.SetToolTip(practice, practice.AccessibleDescription);
+        tips.SetToolTip(downloads, downloads.Text + "\n" + downloads.AccessibleDescription);
+        RefreshJob();
         downloads.Invalidate(); practice.Invalidate();
         recent.SuspendLayout();
         try
         {
-            while (recent.Controls.Count > 0) recent.Controls[0].Dispose();
+            while (recent.Controls.Count > 0) { tips.SetToolTip(recent.Controls[0], null); recent.Controls[0].Dispose(); }
             recent.RowStyles.Clear(); recent.RowCount = 0;
-            foreach (var item in items)
+            recent.Height = LogicalToDeviceUnits(58 * Math.Clamp(items.Length, 1, 3));
+            foreach (var item in items.Take(3))
             {
                 bool tournament = item.PageIndex == 2;
                 var button = new WorkspaceButton(tournament ? DeskIcon.Tournament : DeskIcon.Collection, item.Name,
                     tournament ? T("Турнирный пул", "Tournament pool") : T("Коллекция osu!Collector", "osu!Collector collection"), () => openRecent(item));
-                int row = recent.RowCount++; recent.RowStyles.Add(new RowStyle(SizeType.Absolute, LogicalToDeviceUnits(60))); recent.Controls.Add(button, 0, row);
+                tips.SetToolTip(button, item.Name + "\n" + item.Url);
+                int row = recent.RowCount++; recent.RowStyles.Add(new RowStyle(SizeType.Absolute, LogicalToDeviceUnits(58))); recent.Controls.Add(button, 0, row);
             }
             if (items.Length == 0)
                 Add(recent, DeskUI.Text(T("Здесь появятся турниры и коллекции, которые ты откроешь по ссылке.", "Tournaments and collections you open by URL will appear here."), 10, Tone.Muted));
