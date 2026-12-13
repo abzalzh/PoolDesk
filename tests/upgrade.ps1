@@ -4,6 +4,9 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 $old = Join-Path $env:RUNNER_TEMP 'PoolDesk-2.3.0-Setup.exe'
 gh release download v2.3.0 --pattern 'PoolDesk-2.3.0-Setup.exe' --dir $env:RUNNER_TEMP
 if ($LASTEXITCODE -or (Get-FileHash $old).Hash -ne '4EE1B3954FAD8EF00257F69CF614E1120A76AD92961FD3E5EE039887005E0E61') { throw '2.3.0 setup verification failed' }
+$probe = Join-Path $env:RUNNER_TEMP 'PoolDesk update download'
+dotnet run --project tests/PoolDesk.Tests.csproj -c Release --no-build -- $probe --verify-updater
+if ($LASTEXITCODE) { throw 'PoolDesk update download verification failed' }
 $folder = Join-Path $env:RUNNER_TEMP 'PoolDesk 2.3 upgrade'
 $options = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS','/MERGETASKS=!vcruntime,!desktopicon',('/DIR="{0}"' -f $folder))
 $installed = Join-Path $folder 'PoolDesk.exe'

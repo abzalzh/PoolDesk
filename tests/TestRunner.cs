@@ -40,6 +40,7 @@ partial class TestRunner {
   root=Path.GetFullPath(args.Length>0?args[0]:Path.Combine(Path.GetTempPath(),"PoolDesk-tests-"+Guid.NewGuid().ToString("N")));
   Directory.CreateDirectory(root); AppPaths.Root=Dir("state"); Ratings.CacheDirectory=Dir("rating-cache");
   try {
+   if (args.Length==2 && args[1]=="--verify-updater") return VerifyUpdater();
    Test("collection Unicode / empty / multiple round trip",()=> { var d=new CollectionDocument(); CollectionStore.Add(d,"Турнир ★",new[]{"abc","def"}); CollectionStore.Add(d,"",Array.Empty<string>()); byte[] b=CollectionStore.Write(d); Check(b.SequenceEqual(CollectionStore.Write(CollectionStore.Read(b))),"roundtrip"); });
    Test("reject truncated and corrupt DB",()=> { byte[] b=CollectionStore.Write(new CollectionDocument()); for(int i=0;i<b.Length;i++) Fails(()=>CollectionStore.Read(b.Take(i).ToArray())); Fails(()=>CollectionStore.Read(b.Concat(new byte[]{1}).ToArray())); Fails(()=>CollectionStore.Read(new byte[]{1,0,0,0,255,255,255,255})); });
    Test("atomic write, backups rotate, preserve old collection",()=> { string d=Dir("db"); for(int i=0;i<8;i++) { int j=i; CollectionStore.Mutate(d,3,x=>CollectionStore.Add(x,"test",new[]{j.ToString()}),null,()=>{}); } Check(Directory.GetFiles(d,"*.bak").Length==3,"retention"); Check(CollectionStore.Load(d).Entries[0].Hashes.Count==8,"merge"); });
@@ -80,7 +81,9 @@ partial class TestRunner {
      ((Label)typeof(Window).GetField("title",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(w)).Text=pool.Name;
      typeof(Window).GetMethod("Toggle",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(w,null);
      var grid=(DataGridView)typeof(Window).GetField("list",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(w); grid.CurrentCell=grid.Rows[0].Cells[0]; grid.Focus();
-     foreach(bool en in new[]{false,true}) { L.English=en; w.ApplyLanguage(); Application.DoEvents(); using(var b=new Bitmap(w.Width,w.Height)) { w.DrawToBitmap(b,new Rectangle(Point.Empty,w.Size)); b.Save(Path.Combine(root,en?"preview-en.png":"preview-ru.png")); } }
+     foreach(bool en in new[]{false,true}) { L.English=en; w.ApplyLanguage(); Application.DoEvents();
+      Check(Descendants(w).OfType<Button>().Any(x=>x.Text==(en?"Map details":"Параметры карты")),"map details language");
+      using(var b=new Bitmap(w.Width,w.Height)) { w.DrawToBitmap(b,new Rectangle(Point.Empty,w.Size)); b.Save(Path.Combine(root,en?"preview-en.png":"preview-ru.png")); } }
      ThemeManager.Apply(w,true); Application.DoEvents(); using(var b=new Bitmap(w.Width,w.Height)) { w.DrawToBitmap(b,new Rectangle(Point.Empty,w.Size)); b.Save(Path.Combine(root,"preview-light.png")); }
      w.Close(); }
    });

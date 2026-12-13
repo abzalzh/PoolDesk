@@ -29,7 +29,7 @@ class Window : DarkForm {
     readonly FlowLayoutPanel options = new FlowLayoutPanel();
     readonly Button recent=ButtonOf("",false), slot=ButtonOf("",false), stagePicker=ButtonOf("",false);
     readonly Button stageActions = ButtonOf("", false);
-    readonly Button checkStage, shareStage, files, sync;
+    readonly Button checkStage, shareStage, files, sync, more;
     readonly Button languageButton = new Button();
     readonly Label subtitle;
     Pool pool;
@@ -202,7 +202,7 @@ class Window : DarkForm {
         detailTitle.Font = new Font("Segoe UI Semibold",12); detailTitle.Dock = detailMeta.Dock = DockStyle.Fill;
         detailTitle.TextAlign = detailMeta.TextAlign = ContentAlignment.MiddleLeft; detailTitle.AutoEllipsis = detailMeta.AutoEllipsis = true;
         ThemeManager.Mark(detailMeta, Tone.Muted); detail.Controls.Add(detailTitle,0,0); detail.Controls.Add(detailMeta,0,1);
-        var more = DeskUI.Button(UiText.Pick("Параметры карты", "Map details"), OpenDetails); more.Margin = new Padding(0); more.Anchor = AnchorStyles.Right; detail.Controls.Add(more,1,0);
+        more = DeskUI.Button(UiText.Pick("Параметры карты", "Map details"), OpenDetails); more.Margin = new Padding(0); more.Anchor = AnchorStyles.Right; detail.Controls.Add(more,1,0);
         detailLink.AutoSize = true; detailLink.Anchor = AnchorStyles.Right; detail.Controls.Add(detailLink,1,1);
         detailLink.LinkClicked += delegate { if(detailLink.Tag != null) OpenUrl((string)detailLink.Tag); };
         page.Controls.Add(detail,0,6);
@@ -282,6 +282,7 @@ class Window : DarkForm {
     }
     internal void ApplyLanguage() {
         SuspendLayout();
+        more.Text = UiText.Pick("Параметры карты", "Map details");
         stageActions.Text = UiText.Pick("Действия…", "Actions…");
         checkStage.Text = UiText.Pick("Проверить стадию", "Check stage");
         shareStage.Text = UiText.Pick("Скопировать ссылки", "Copy links");

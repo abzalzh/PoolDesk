@@ -179,6 +179,21 @@ partial class TestRunner
         finally { AppPaths.Root=oldRoot; AppSettings.Current=old; L.English=lang; }
     }
 
+    // Explicitly opt in. No live traffic during offline UI and regression tests.
+    static int VerifyUpdater()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("PoolDesk/" + BuildInfo.Version);
+        using var doc = Run(InputPolicy.Json(client, "https://api.github.com/repos/abzalzh/PoolDesk/releases/tags/v2.3.0", timeout.Token));
+        var release = Updates.Parse(doc.RootElement, "1.1.2");
+        Check(release?.Version == "2.3.0", "missing release fixture");
+        var file = Run(Updates.Download(client,release,null,timeout.Token));
+        Check(InstallHistory.Sha(file) == "4EE1B3954FAD8EF00257F69CF614E1120A76AD92961FD3E5EE039887005E0E61","installer digest");
+        Console.WriteLine("PASS GitHub metadata and pinned Setup SHA-256 via PoolDesk updater");
+        return 0;
+    }
+
     static void UpdateTests()
     {
         Test("release exact repository URL stable tag size digest and redirect checks",()=>{
