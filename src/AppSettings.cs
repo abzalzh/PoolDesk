@@ -66,7 +66,6 @@ class AppSettings {
         Save();
         Current = this;
     }
-    public bool Geometry=true;
     public bool Motion=true;
     public List<string> Mirrors=new List<string>{"Nerinyan","Catboy","Sayobot"};
     internal void Validate() {

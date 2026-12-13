@@ -1,4 +1,10 @@
-# PoolDesk 2.4.0 · Windows x64
+# PoolDesk 2.4.1 · Windows x64
+
+Компактное меню, единый цвет заголовка и один переключатель анимации меню и фона.
+
+Compact navigation, matching window controls and one switch for menu and background motion.
+
+## 2.4.0
 
 ## Русский
 

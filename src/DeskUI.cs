@@ -286,32 +286,15 @@ internal class GeometryPanel : Panel
     readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     internal GeometryPanel()
     {
-        DoubleBuffered = true; ResizeRedraw = true; timer.Tick += (s, e) => Invalidate();
+        DoubleBuffered = true; ResizeRedraw = true; timer.Tick += (s, e) => { if (FindForm()?.WindowState != FormWindowState.Minimized) Invalidate(); };
         VisibleChanged += (s, e) => RefreshMotion();
     }
     internal void RefreshMotion()
     {
-        timer.Enabled = Visible && AppSettings.Current.Motion && AppSettings.Current.Geometry && SystemInformation.UIEffectsEnabled &&
+        timer.Enabled = Visible && AppSettings.Current.Motion && SystemInformation.UIEffectsEnabled &&
             SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Offline;
         Invalidate();
     }
     protected override void Dispose(bool disposing) { if (disposing) timer.Dispose(); base.Dispose(disposing); }
-    protected override void OnPaintBackground(PaintEventArgs e)
-    {
-        base.OnPaintBackground(e);
-        if (!AppSettings.Current.Geometry) return;
-        var palette = Palette.Current;
-        using var fill = new SolidBrush(Color.FromArgb(16, palette.Accent));
-        using var line = new Pen(Color.FromArgb(29, palette.Accent), 1f);
-        var rng = new Random(6341);
-        var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        for (int i = 0; i < 11; i++)
-        {
-            float x = (float)rng.NextDouble() * Width, y = (float)rng.NextDouble() * Height;
-            float radius = Math.Min(Width, Height) * (float)(0.09 + 0.15 * rng.NextDouble());
-            if (timer.Enabled) x += (float)Math.Sin(clock.Elapsed.TotalSeconds / 7 + i) * 8;
-            var points = Enumerable.Range(0, 3).Select(j => new PointF(x + radius * (float)Math.Cos(i + j * 2 * Math.PI / 3), y + radius * (float)Math.Sin(i + j * 2 * Math.PI / 3))).ToArray();
-            g.FillPolygon(fill, points); g.DrawPolygon(line, points); g.DrawLine(line, points[0], new PointF((points[1].X + points[2].X) / 2, (points[1].Y + points[2].Y) / 2));
-        }
-    }
+    protected double Phase => timer.Enabled ? clock.Elapsed.TotalSeconds : 0;
 }

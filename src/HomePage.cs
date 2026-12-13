@@ -96,7 +96,7 @@ internal sealed class BeatmapArt : GeometryPanel
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        if (!AppSettings.Current.Geometry || Width < 1 || Height < 1) return;
+        if (Width < 1 || Height < 1) return;
         var g = e.Graphics; var p = Palette.Current; var state = g.Save();
         float scale = Math.Min(Width / 290f, Height / 178f);
         g.TranslateTransform((Width - 290 * scale) / 2, (Height - 178 * scale) / 2);
@@ -116,7 +116,15 @@ internal sealed class BeatmapArt : GeometryPanel
             g.DrawEllipse(ring, point.X - 13, point.Y - 13, 26, 26);
         }
         using var timing = new Pen(Color.FromArgb(105, p.Accent), 1.6f);
-        g.DrawEllipse(timing, 219, 80, 60, 60); g.DrawEllipse(timing, 20, 94, 48, 48);
+        float pulse = (float)Math.Sin(Phase * 2.6) * 4;
+        g.DrawEllipse(timing, 219 - pulse, 80 - pulse, 60 + 2 * pulse, 60 + 2 * pulse);
+        g.DrawEllipse(timing, 20 + pulse, 94 + pulse, 48 - 2 * pulse, 48 - 2 * pulse);
+        // Follow the cubic curve of the slider body.
+        float t = (float)(0.5 - 0.5 * Math.Cos(Phase * 1.6)), u = 1 - t;
+        float xPos = 44*u*u*u + 303*u*u*t + 339*u*t*t + 177*t*t*t;
+        float yPos = 118*u*u*u + 480*u*u*t + 57*u*t*t + 63*t*t*t;
+        using var ball = new SolidBrush(p.Accent);
+        g.FillEllipse(ball, xPos - 5, yPos - 5, 10, 10);
         g.Restore(state);
     }
 }

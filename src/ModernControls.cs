@@ -23,7 +23,7 @@ internal static class Design
     internal const string Face = "Segoe UI";
     internal const float Body = 10, Heading = 17, Section = 13;
     internal const int Gap = 8, Inset = 18, ControlHeight = 34, RowHeight = 36, Radius = 8, Icon = 22;
-    internal const int SlideFrame = 16, MotionFrame = 125, SearchDelay = 145;
+    internal const int SlideFrame = 15, SlideDuration = 175, MotionFrame = 33, SearchDelay = 145;
     internal static Color Hover(Palette p, bool primary) => primary ? Color.FromArgb(
         (p.Accent.R * 9 + p.Text.R) / 10, (p.Accent.G * 9 + p.Text.G) / 10, (p.Accent.B * 9 + p.Text.B) / 10) : p.Selected;
 }

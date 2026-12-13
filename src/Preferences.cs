@@ -26,7 +26,6 @@ internal class Preferences : DarkForm
         };
         Category(T("Оформление", "Appearance"));
         var theme = DeskUI.Combo(Shell.ThemeLabels()); theme.SelectedIndex = Array.IndexOf(Palette.Themes, settings.Theme); Field(T("Тема приложения", "Theme"), theme);
-        var geometry = Check(T("Треугольники на фоне", "Background triangles"), settings.Geometry);
         var motion = Check(T("Анимации меню и фона", "Menu and background motion"), settings.Motion);
         var language = DeskUI.Combo("Русский", "English"); language.SelectedIndex = L.English ? 1 : 0; Field(T("Язык", "Language"), language);
         var sound = Check(T("Звуки завершения и ошибок", "Completion and error sounds"), settings.Sounds);
@@ -62,7 +61,7 @@ internal class Preferences : DarkForm
         {
             string osu = path.Text.Trim(); if (osu.Length > 0 && !OsuLocator.Valid(osu)) throw new IOException(T("В выбранной папке нет osu!.exe.", "Selected folder does not contain osu!.exe."));
             if (string.IsNullOrWhiteSpace(pattern.Text)) throw new IOException(T("Введи шаблон имени.", "Enter a name template."));
-            settings.NamePattern = pattern.Text.Trim(); settings.OsuFolder = osu; settings.Theme = Palette.Themes[theme.SelectedIndex]; settings.Geometry = geometry.Checked; settings.Motion = motion.Checked;
+            settings.NamePattern = pattern.Text.Trim(); settings.OsuFolder = osu; settings.Theme = Palette.Themes[theme.SelectedIndex]; settings.Motion = motion.Checked;
             settings.BackupCount = (int)copies.Value; settings.ParallelDownloads = (int)workers.Value; settings.Attempts = (int)attempts.Value; settings.CacheLimitGB = (int)cache.Value;
             settings.IncludeVideo = video.Checked; settings.Sounds = sound.Checked; settings.Mirrors = mirrors.Items.Cast<string>().ToList();
             settings.Language = language.SelectedIndex == 1 ? "en" : "ru";

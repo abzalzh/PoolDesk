@@ -6,13 +6,11 @@ using System.Windows.Forms;
 using System.Threading.Tasks;
 using static DeskUI;
 
-internal sealed class Shell : DarkForm
+internal sealed class Shell : DarkForm, IMessageFilter
 {
     readonly Panel host = new() { Dock = DockStyle.Fill };
     readonly Panel top = new() { Dock = DockStyle.Top, Height = 54 };
-    readonly Panel curtain = new() { Dock = DockStyle.Fill, Visible = false };
-    readonly FlowLayoutPanel drawer = new() { Dock = DockStyle.Left, Width = 270, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(12), AutoScroll = true };
-    readonly PictureBox scrim = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.StretchImage };
+    readonly FlowLayoutPanel drawer = new() { Visible = false, Dock = DockStyle.None, Width = 270, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(12), AutoScroll = true };
     readonly Button menu, appearance, center;
     readonly FlowLayoutPanel rail = new() { Dock = DockStyle.Left, Width = 62, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6, 10, 4, 4), AutoScroll = true };
     readonly ToolTip tooltips = new();
@@ -23,7 +21,7 @@ internal sealed class Shell : DarkForm
     readonly Window tournament;
     readonly HomePage home;
     int current;
-    int expandedWidth;
+    long slideStart;
     readonly System.Windows.Forms.Timer slide = new() { Interval = Design.SlideFrame };
     string[] Names() => new[] { T("Главная", "Home"), T("Скачать коллекцию", "Download collection"), T("Турнирные пулы", "Tournament pools"), T("Менеджер коллекций", "Collection manager"), T("Тренировки", "Training sheets"), T("Загрузки", "Downloads"), T("Настройки", "Settings") };
     internal Shell()
@@ -51,23 +49,30 @@ internal sealed class Shell : DarkForm
         tournament = new Window(); tournament.Embed(); screens[2] = tournament;
         home = new HomePage(Navigate, OpenRecent, id => { Navigate(4); ((TrainingPage)screens[4]).SelectProject(id); },
             id => { Navigate(5); ((DownloadsPage)screens[5]).SelectJob(id); }, () => OpenSettings(true)); screens[0] = home;
-        curtain.Controls.Add(scrim); scrim.Controls.Add(drawer); host.Controls.Add(curtain);
-        scrim.Click += (s, e) => CloseMenu();
-        scrim.Paint += (s, e) => { using var b = new SolidBrush(Color.FromArgb(54, Color.Black)); e.Graphics.FillRectangle(b, scrim.ClientRectangle); };
+        host.Controls.Add(drawer);
+        drawer.Paint += (_, e) => {
+            using var edge = new Pen(Palette.Current.Stroke);
+            e.Graphics.DrawLine(edge, drawer.Width - 1, 0, drawer.Width - 1, drawer.Height);
+        };
+        Disposed += (_, _) => Application.RemoveMessageFilter(this);
         var heading = DeskUI.Text(T("Навигация", "Navigation"), 17); drawer.Controls.Add(heading);
         for (int i = 0; i < nav.Length; i++)
         {
-            int n = i; nav[i] = Button(Names()[i], () => Navigate(n)); nav[i].Width = 235; nav[i].AutoSize = false; nav[i].Height = 42; nav[i].TextAlign = ContentAlignment.MiddleLeft; drawer.Controls.Add(nav[i]);
+            int n = i; nav[i] = Button(Names()[i], () => Navigate(n)); nav[i].Margin = new Padding(0, 3, 0, 3); nav[i].Width = 235; nav[i].AutoSize = false; nav[i].Height = 42; nav[i].TextAlign = ContentAlignment.MiddleLeft; drawer.Controls.Add(nav[i]);
             var shortcut = new WorkspaceButton((DeskIcon)i, Names()[i], Names()[i], () => Navigate(n), true) { Dock = DockStyle.None, Size = new Size(46, 42) };
             shortcuts[i] = shortcut; rail.Controls.Add(shortcut); tooltips.SetToolTip(shortcut, Names()[i]);
         }
         Resize += (s, e) => rail.Visible = ClientSize.Width >= LogicalToDeviceUnits(980);
         tooltips.SetToolTip(menu, T("Меню (F10)", "Navigation (F10)"));
-        slide.Tick += (s, e) => { drawer.Width = Math.Min(expandedWidth, drawer.Width + Math.Max(8, (expandedWidth - drawer.Width) / 3)); if (drawer.Width >= expandedWidth) slide.Stop(); };
+        slide.Tick += (s, e) => {
+            double remaining = Math.Max(0, 1 - (Environment.TickCount64 - slideStart) / (double)Design.SlideDuration);
+            drawer.Left = -(int)Math.Round(drawer.Width * remaining * remaining * remaining);
+            if (drawer.Left == 0) slide.Stop();
+        };
         KeyDown += (s, e) => {
-            if (e.KeyCode == Keys.Escape && curtain.Visible) { e.SuppressKeyPress = true; CloseMenu(); }
+            if (e.KeyCode == Keys.Escape && drawer.Visible) { e.SuppressKeyPress = true; CloseMenu(); }
             else if (e.KeyCode == Keys.F10) { e.SuppressKeyPress = true; ToggleMenu(); }
-            else if (e.KeyData == (Keys.Control | Keys.F) && !curtain.Visible) {
+            else if (e.KeyData == (Keys.Control | Keys.F) && !drawer.Visible) {
                 if (current == 1) ((CollectionPage)screens[1]).FocusSearch();
                 else if (current == 2) tournament.FocusSearch();
                 else if (current == 3) ((ManagerPage)screens[3]).FocusSearch();
@@ -85,7 +90,7 @@ internal sealed class Shell : DarkForm
             else if (practice?.HasUnsaved == true)
                 e.Cancel = !Confirm(this, T("В тренировочных проектах есть несохранённые правки. Закрыть и потерять их?", "Practice projects contain unsaved edits. Close and discard them?"));
         };
-        FormClosed += (s, e) => { MapActions.Stop(); Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); scrim.Image?.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
+        FormClosed += (s, e) => { MapActions.Stop(); Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
         Jobs.Changed += JobChanged; Navigate(0); ThemeManager.Apply(this);
         Shown += async (s, e) => {
             var area = Screen.FromControl(this).WorkingArea;
@@ -193,21 +198,39 @@ internal sealed class Shell : DarkForm
     }
     internal void ToggleMenu()
     {
-        if (curtain.Visible) { CloseMenu(); return; }
-        var next = screens[current]; var bitmap = new Bitmap(Math.Max(1, next.Width), Math.Max(1, next.Height));
-        try { next.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size)); } catch { using var g = Graphics.FromImage(bitmap); g.Clear(Palette.Current.Canvas); }
-        scrim.Image = bitmap;
-        scrim.SizeMode = PictureBoxSizeMode.Normal;
-        scrim.Dock = DockStyle.Fill; drawer.Dock = DockStyle.None; drawer.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
-        curtain.Visible = true; curtain.BringToFront(); drawer.BringToFront(); expandedWidth = Math.Min(host.Width / 2, 285 * DeviceDpi / 96); drawer.Bounds = new Rectangle(0, 0, expandedWidth, curtain.ClientSize.Height);
-        next.Visible = false;
-        for (int i = 0; i < nav.Length; i++) { ((ReadableButton)nav[i]).NavigationActive = i == current; ThemeManager.Mark(nav[i], Tone.Surface); ThemeManager.Apply(nav[i]); }
-        if (AppSettings.Current.Motion && SystemInformation.UIEffectsEnabled) { drawer.Width = expandedWidth / 2; slide.Start(); }
+        if (drawer.Visible) { CloseMenu(); return; }
+        drawer.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
+        int height = drawer.Padding.Vertical + drawer.Controls.Cast<Control>().Sum(c => c.Height + c.Margin.Vertical);
+        int width = drawer.Padding.Horizontal + nav.Max(b => b.Width + b.Margin.Horizontal);
+        if (height > host.Height) width += SystemInformation.VerticalScrollBarWidth;
+        bool animate = AppSettings.Current.Motion && SystemInformation.UIEffectsEnabled;
+        drawer.Bounds = new Rectangle(animate ? -width : 0, 0, width, host.ClientSize.Height);
+        for (int i = 0; i < nav.Length; i++) {
+            ((ReadableButton)nav[i]).NavigationActive = i == current;
+            nav[i].Invalidate();
+        }
+        drawer.BringToFront();
+        drawer.Visible = true;
+        Application.AddMessageFilter(this);
         nav[current].Focus();
+        if (animate) { slideStart = Environment.TickCount64; slide.Start(); }
+    }
+    bool IMessageFilter.PreFilterMessage(ref Message message)
+    {
+        // Dismiss on a click in the workspace without activating the control underneath.
+        if (message.Msg is not (0x201 or 0x204 or 0x207) || !drawer.Visible) return false;
+        var target = Control.FromChildHandle(message.HWnd);
+        if (target == null || !host.Contains(target) || target == drawer || drawer.Contains(target)) return false;
+        CloseMenu();
+        return true;
     }
     void CloseMenu()
     {
-        if (!curtain.Visible) return; slide.Stop(); curtain.Visible = false; var old = scrim.Image; scrim.Image = null; old?.Dispose(); screens[current].Visible = true; menu.Focus();
+        if (!drawer.Visible) return;
+        Application.RemoveMessageFilter(this);
+        slide.Stop();
+        drawer.Visible = false;
+        menu.Focus();
     }
 }
 internal static class BuildInfo

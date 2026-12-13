@@ -46,6 +46,7 @@ internal static class ThemeManager {
     static readonly ConditionalWeakTable<Control,Role> roles=new();
     internal static T Mark<T>(T c,Tone tone) where T:Control { roles.GetOrCreateValue(c).Value=tone; return c; }
     static Tone Initial(Control c) {
+        if(c is CaptionButton) return Tone.Canvas;
         if(c is Button && c.BackColor.ToArgb()==Window.Pink.ToArgb()) return Tone.Accent;
         if(c.ForeColor.ToArgb()==Window.Muted.ToArgb() && c is Label) return Tone.Muted;
         if(c is TextBoxBase or ListBox or ComboBox or NumericUpDown or Button or DataGridView || c.BackColor.ToArgb()==Window.Surface.ToArgb()) return Tone.Surface;
