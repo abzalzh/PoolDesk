@@ -148,12 +148,12 @@ class Pool {
         if (!TrySource(link, out string kind, out string id)) throw new IOException(L.T("Вставь HTTPS-ссылку на osu!Collector."));
         string url = "https://osucollector.com/api/" + kind + "/" + id;
         bool tournament = kind == "tournaments";
-        using var metadata = await InputPolicy.Json(http, url + (tournament ? "" : "?withBeatmapsets=false"), token).ConfigureAwait(false);
+        using var metadata = await CollectorCache.Get(http, url + (tournament ? "" : "?withBeatmapsets=false"), token).ConfigureAwait(false);
         Pool pool;
         if (tournament) pool = TournamentData(metadata.RootElement);
         else {
             if (Number(metadata.RootElement,"beatmapCount") > InputPolicy.MapLimit) throw new InvalidDataException("Collection exceeds 50,000 difficulties.");
-            using var all = await InputPolicy.Json(http, url + "/beatmapsv3?perPage=50000", token).ConfigureAwait(false);
+            using var all = await CollectorCache.Get(http, url + "/beatmapsv3?perPage=50000", token).ConfigureAwait(false);
             pool = CollectionData(metadata.RootElement,all.RootElement);
         }
         pool.Source = new Uri(link.Trim()).GetLeftPart(UriPartial.Path);

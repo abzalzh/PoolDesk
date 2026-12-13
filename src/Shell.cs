@@ -90,7 +90,20 @@ internal sealed class Shell : DarkForm, IMessageFilter
             else if (practice?.HasUnsaved == true)
                 e.Cancel = !Confirm(this, T("В тренировочных проектах есть несохранённые правки. Закрыть и потерять их?", "Practice projects contain unsaved edits. Close and discard them?"));
         };
-        FormClosed += (s, e) => { MapActions.Stop(); Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
+        notice.Tick += (_,_) => { notice.Stop(); section.Text = " / " + Names()[current]; section.ForeColor = Palette.Current.Text; };
+        FormClosed += (s, e) => { notice.Dispose(); MapActions.Stop(); Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
+        AllowDrop = true;
+        DragEnter += (_,e) => { if (DroppedFile(e) != null) e.Effect = DragDropEffects.Copy; };
+        DragDrop += (_,e) => {
+            if (DroppedFile(e) is not string file || tournament.Working) return;
+            _ = GuardAsync(this,async () => {
+                int choice = Choice.Pick(this, System.IO.Path.GetFileName(file),new[]{T("Турнирный пул","Tournament pool"),T("Коллекция","Collection")});
+                if (choice < 0) return;
+                Navigate(choice == 0 ? 2 : 1);
+                if (choice == 0) await tournament.OpenFilePool(file);
+                else await ((CollectionPage)screens[1]).LoadMaps(file);
+            });
+        };
         Jobs.Changed += JobChanged; Navigate(0); ThemeManager.Apply(this);
         Shown += async (s, e) => {
             var area = Screen.FromControl(this).WorkingArea;
@@ -100,6 +113,12 @@ internal sealed class Shell : DarkForm, IMessageFilter
             await RefreshGameStatus();
         };
     }
+    internal bool CanUpdate => !Jobs.Busy && !tournament.Working && screens[4] is not TrainingPage { Working: true }
+        && screens[4] is not TrainingPage { HasUnsaved: true } && screens[1] is not CollectionPage { Working: true }
+        && screens[3] is not ManagerPage { Working: true };
+    static string DroppedFile(DragEventArgs e) =>
+        e.Data?.GetData(DataFormats.FileDrop) is string[] { Length:1 } files &&
+        System.IO.Path.GetExtension(files[0]).ToLowerInvariant() is ".json" or ".csv" ? files[0] : null;
     protected override void WndProc(ref Message m) { base.WndProc(ref m); if (m.Msg == 0x001A && IsHandleCreated && AppSettings.Current.Theme == "System") BeginInvoke(new Action(() => { if (!IsDisposed) { Palette.RefreshSystem(); ApplyTheme(); } })); }
     void OpenRecent(RecentPool item)
     {
@@ -137,7 +156,15 @@ internal sealed class Shell : DarkForm, IMessageFilter
             (screens[1] as CollectionPage)?.ResetLibrary();
             (screens[3] as ManagerPage)?.ResetLibrary();
         }
-        ApplyTheme(); _ = RefreshGameStatus();
+        ApplyTheme(); _ = RefreshGameStatus(); Notify(T("Настройки сохранены","Settings saved"));
+    }
+    readonly System.Windows.Forms.Timer notice = new() { Interval = 2100 };
+    internal void Notify(string message)
+    {
+        notice.Stop();
+        section.Text = " / " + message;
+        section.ForeColor = Palette.Current.Accent;
+        notice.Start();
     }
     internal void ApplyLanguage()
     {
@@ -177,6 +204,7 @@ internal sealed class Shell : DarkForm, IMessageFilter
         screens[i] ??= i switch { 1 => new CollectionPage(), 3 => new ManagerPage(), 4 => new TrainingPage(() => tournament.OpenPool), 5 => new DownloadsPage(), _ => throw new ArgumentOutOfRangeException() };
         foreach (var c in screens.Where(c => c != null && c.Parent == host)) c.Visible = false;
         var next = screens[i]; if (next.Parent == null) { next.Dock = DockStyle.Fill; host.Controls.Add(next); ThemeManager.Apply(next); }
+        notice.Stop(); section.ForeColor = Palette.Current.Text;
         current = i; next.Visible = true; next.BringToFront(); section.Text = " / " + Names()[i];
         for (int n = 0; n < shortcuts.Length; n++) { shortcuts[n].Current = i == n; shortcuts[n].Invalidate(); }
         if (next is ManagerPage manager) manager.ActivatePage();
@@ -256,7 +284,7 @@ internal sealed class Startup : ApplicationContext
         splash.Controls.Add(mark); splash.Controls.Add(status);
         splash.Shown += async (s, e) =>
         {
-            try { await Task.Run(() => { AppSettings.Load(); L.Load(); }); var shell = new Shell(); MainForm = shell; shell.Show(); splash.Close(); }
+            try { await Task.Run(() => { AppSettings.Load(); L.Load(); }); var shell = new Shell(); MainForm = shell; shell.Show(); splash.Close(); _ = Updates.Check(shell, true); }
             catch (Exception ex) { MessageBox.Show(Problem(ex), "PoolDesk"); splash.Close(); ExitThread(); }
         };
         splash.Show();

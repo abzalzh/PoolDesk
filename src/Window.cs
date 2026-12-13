@@ -323,7 +323,7 @@ class Window : DarkForm {
                 case 1: using(var dialog=new HistoryDialog()) dialog.ShowDialog(this); break;
                 case 2: SupportTools.OpenLogs(); break;
                 case 3: if(!DeskUI.Confirm(this,SupportTools.Diagnostics()+"\n\n"+UiText.Pick("Скопировать?","Copy?"))) break; Clipboard.SetText(SupportTools.Diagnostics()); status.Text=UiText.Pick("Диагностика скопирована","Diagnostics copied"); break;
-                case 4: var url=await SupportTools.CheckUpdate(); if(url!=null) OpenUrl(url); else DarkForm.ShowMessage(this,UiText.Pick("Установлена актуальная версия.","You are up to date.")); break;
+                case 4: await Updates.Check(this); break;
                 case 5: Directory.CreateDirectory(CrashLog.Folder); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(CrashLog.Folder){UseShellExecute=true}); break;
             }
         } catch(Exception ex) { DarkForm.ShowMessage(this,DeskUI.Problem(ex)); }

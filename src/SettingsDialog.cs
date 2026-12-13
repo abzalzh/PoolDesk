@@ -58,18 +58,4 @@ static class SupportTools {
         var current=Normal(Version.Parse(installed.Split('-')[0]));var next=Normal(candidate);
         return next>current||next==current&&installed.Contains('-');
     }
-    internal static async Task<string> CheckUpdate() {
-        using(var http=new HttpClient{Timeout=TimeSpan.FromSeconds(20)}) {
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("PoolDesk/"+BuildInfo.Version);
-            using(var doc=await InputPolicy.Json(http,"https://api.github.com/repos/abzalzh/PoolDesk/releases?per_page=30",default)) {
-                foreach(var release in doc.RootElement.EnumerateArray()) {
-                    if(release.GetProperty("draft").GetBoolean()||release.GetProperty("prerelease").GetBoolean()) continue;
-                    string tag=release.GetProperty("tag_name").GetString(); Version version;
-                    if(tag==null||!tag.StartsWith("v",StringComparison.OrdinalIgnoreCase)||!Version.TryParse(tag.TrimStart('v','V'),out version)||!IsNewer(version,BuildInfo.Version)) continue;
-                    return "https://github.com/abzalzh/PoolDesk/releases/tag/"+Uri.EscapeDataString(tag);
-                }
-            }
-        }
-        return null;
-    }
 }

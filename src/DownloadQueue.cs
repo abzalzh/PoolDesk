@@ -13,6 +13,24 @@ class DownloadControl {
     TaskCompletionSource<bool> resume;
     long pausedAt, pausedTime;
     internal long ActiveMilliseconds { get { lock(gate) return (resume == null ? Environment.TickCount64 : pausedAt) - pausedTime; } }
+    double reservedUntil;
+    internal async Task Throttle(int bytes, decimal limit, CancellationToken token)
+    {
+        if (limit <= 0) return;
+        double until;
+        lock (gate)
+        {
+            reservedUntil = Math.Max(reservedUntil, ActiveMilliseconds) + 1000d * bytes / (1048576 * (double)limit);
+            until = reservedUntil;
+        }
+        while (true)
+        {
+            await Wait(token);
+            double left = until - ActiveMilliseconds;
+            if (left <= 0) return;
+            await Task.Delay((int)Math.Min(250, Math.Ceiling(left)), token);
+        }
+    }
     internal bool Paused { get { lock(gate) return resume!=null; } }
     internal void Pause() {
         lock(gate) {
@@ -55,7 +73,8 @@ class DownloadQueue {
             }
         }
         string last="";
-        foreach(string mirror in settings.Mirrors) {
+        var mirrors = settings.AutoMirror ? MirrorHealth.Order(settings.Mirrors, await MirrorHealth.Measure(token)) : settings.Mirrors;
+        foreach(string mirror in mirrors) {
             string endpoint; if(!Mirrors.TryGetValue(mirror,out endpoint)) continue;
             for(int attempt=0;attempt<settings.Attempts;attempt++) {
                 await control.Wait(token);
@@ -64,8 +83,8 @@ class DownloadQueue {
                     if(!settings.IncludeVideo && mirror=="Sayobot") url=url.Replace("/full/","/novideo/");
                     if(!settings.IncludeVideo && mirror=="Nerinyan") url+="?nv=1";
                     using var attemptDeadline=CancellationTokenSource.CreateLinkedTokenSource(token);
-                    attemptDeadline.CancelAfter(TimeSpan.FromMinutes(15));
-                    await Download(url,destination,control,attemptDeadline.Token,(n,total)=>progress(n,total,mirror));
+                    if (settings.SpeedMiB <= 0) attemptDeadline.CancelAfter(TimeSpan.FromMinutes(15));
+                    await Download(url,destination,control,attemptDeadline.Token,(n,total)=>progress(n,total,mirror), settings.SpeedMiB);
                     var found=Validate(destination+".part",maps,token);
                     if(!settings.IncludeVideo) StripVideo(destination+".part",token);
                     token.ThrowIfCancellationRequested();
@@ -117,7 +136,7 @@ class DownloadQueue {
         } finally { if(File.Exists(temp)) File.Delete(temp); }
     }
     static void DeletePartial(string destination) { foreach(string suffix in new[]{".part",".part.json"}) if(File.Exists(destination+suffix)) File.Delete(destination+suffix); }
-    internal async Task Download(string url,string destination,DownloadControl control,CancellationToken token,Action<long,long> progress) {
+    internal async Task Download(string url,string destination,DownloadControl control,CancellationToken token,Action<long,long> progress,decimal speedMiB=0) {
         Directory.CreateDirectory(Path.GetDirectoryName(destination));
         string partial=destination+".part", metadata=partial+".json";
         PartialDownload state;
@@ -157,6 +176,7 @@ class DownloadQueue {
                             int n;
                             using(var read=CancellationTokenSource.CreateLinkedTokenSource(token)) { read.CancelAfter(TimeSpan.FromSeconds(45)); n=await input.ReadAsync(buffer.AsMemory(),read.Token).AsTask().WaitAsync(read.Token); }
                             if(n==0) break;
+                            await control.Throttle(n, speedMiB, token);
                             await control.Wait(token);
                             received+=n; if(received>2L*1024*1024*1024) throw new InvalidDataException("Archive exceeds 2 GiB.");
                             await output.WriteAsync(buffer.AsMemory(0,n),token); progress(received,total);
