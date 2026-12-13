@@ -27,6 +27,8 @@ class InstallReceipt {
     public bool IndexKnown;
     public List<string> PendingImport = new();
     public Dictionary<string,string> ActualHashes = new();
+    internal string Outcome => State == "Completed" && !string.IsNullOrEmpty(Root) && !IndexKnown
+        ? UiText.Pick("Файлы проверены", "Files checked") : UiText.State(State);
     internal bool Applied => State is "Completed" or "AwaitingImport";
     internal string Summary => CollectionCommitted
         ? $"{Collection} · {BeforeCount} → {AfterCount} · +{AddedHashes.Count} · " +

@@ -128,6 +128,24 @@ partial class TestRunner
                     archive.Entries.Any(e=>e.FullName.StartsWith("PoolDesk/History/")) && !archive.Entries.Any(e=>e.FullName.Contains("/Maps/")),"backup");
                 Fails(()=>ProfileBackup.Write(file,game));
             });
+            Test("partial download still links valid local difficulty from same set and retry never loses requirement",()=>{
+                var missing = Chart(201); missing.Set = maps[0].Set;
+                var both = new List<Chart> { maps[0],missing };
+                var offline = new Handler { Send=_=>Task.FromResult(Reply(Array.Empty<byte>(),System.Net.HttpStatusCode.NotFound)) };
+                var rec = Pump(Task.Run(()=>new InstallEngine(new AppSettings { Attempts=1 },Queue(offline),guard).Run(
+                    pool,stage,both,game,Dir("partial-same-set"),"Mixed",LocalInventory.Scan(songs,default,_=>{}),new(),default,null)));
+                Check(rec.State=="Partial" && rec.AddedHashes.Single()==maps[0].Checksum && rec.CollectionCommitted,"lost valid membership");
+                Check(new BatchPlan { RequireNew=false }.RetryWith(both).RequireNew==false,"retry lost existing constraint");
+            });
+            Test("clean files with no collection still expose pending import, stale selection does not create the target",()=>{
+                FixtureIndex(db,maps.Take(4));
+                var inv = LocalInventory.Scan(songs,default,_=>{});
+                var engine = new InstallEngine(new AppSettings(),Queue(queue),guard);
+                var rec = Pump(Task.Run(()=>engine.Run(pool,stage,maps,game,AppPaths.Cache,"",inv,new(),default,null)));
+                Check(rec.PendingImport.Count==4 && rec.State=="AwaitingImport" && !rec.CollectionCommitted,"unverified direct import");
+                Fails(()=>Pump(Task.Run(()=>engine.Run(pool,stage,maps,game,AppPaths.Cache,"Removed",inv,new(),default,null,requireNew:false))));
+                Check(CollectionStore.Target(CollectionStore.Load(game),"Removed")==null,"created a stale target");
+            });
             UpdateTests();
             Test("render stage batch, repair, team, update and download settings in all palettes",()=>{
                 void Render(Form window, string label, Action<Form> setup = null)

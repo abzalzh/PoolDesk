@@ -91,7 +91,7 @@ internal sealed class Shell : DarkForm, IMessageFilter
                 e.Cancel = !Confirm(this, T("В тренировочных проектах есть несохранённые правки. Закрыть и потерять их?", "Practice projects contain unsaved edits. Close and discard them?"));
         };
         notice.Tick += (_,_) => { notice.Stop(); section.Text = " / " + Names()[current]; section.ForeColor = Palette.Current.Text; };
-        FormClosed += (s, e) => { notice.Dispose(); MapActions.Stop(); Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
+        FormClosed += (s, e) => { MapActions.Stop(); Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
         AllowDrop = true;
         DragEnter += (_,e) => { if (DroppedFile(e) != null) e.Effect = DragDropEffects.Copy; };
         DragDrop += (_,e) => {
@@ -159,6 +159,11 @@ internal sealed class Shell : DarkForm, IMessageFilter
         ApplyTheme(); _ = RefreshGameStatus(); Notify(T("Настройки сохранены","Settings saved"));
     }
     readonly System.Windows.Forms.Timer notice = new() { Interval = 2100 };
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) notice.Dispose();
+        base.Dispose(disposing);
+    }
     internal void Notify(string message)
     {
         notice.Stop();

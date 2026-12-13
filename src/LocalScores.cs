@@ -48,7 +48,7 @@ internal sealed class LocalScores
 
     internal static bool IsHash(string s) => s?.Length == 32 && s.All(char.IsAsciiHexDigit);
     static InvalidDataException Corrupt() => new(T("Структура scores.db не распознана. Импорт остановлен.", "Unrecognised scores.db layout. Import stopped."));
-    static bool DateVersion(int version) => version is >= 20140721 and <= 20261212 &&
+    static bool DateVersion(int version) => version is >= 20140721 and <= 20261213 &&
         DateOnly.TryParseExact(version.ToString(CultureInfo.InvariantCulture), "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
     static string ReadText(BinaryReader r)

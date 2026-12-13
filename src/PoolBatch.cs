@@ -18,6 +18,8 @@ internal sealed class PoolBatch : DarkForm
         var maps = stages.SelectMany(s => s.Maps.Where(m => slots.Count == 0 || slots.Contains(m.Slot?.Trim()))
             .Select(m => m.InRound(s.Name))).ToList();
         if (maps.Count == 0) throw new InvalidOperationException(T("Выбери стадии со слотами.", "Select stages containing these slots."));
+        if (split && maps.Any(m=>string.IsNullOrWhiteSpace(m.Slot)))
+            throw new InvalidOperationException(T("У некоторых карт нет слота. Выбери слоты для разделения.", "Some maps have no slot. Select specific slots to split."));
         var groups = new List<Group>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var batch in maps.GroupBy(m => split ? m.Slot?.Trim() ?? "" : "", StringComparer.OrdinalIgnoreCase))

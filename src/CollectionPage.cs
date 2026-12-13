@@ -278,7 +278,7 @@ internal sealed class CollectionPage : UserControl
                 Root = root, Destination = AppPaths.Cache, Collection = name, Maps = new() { map } };
             var receipt = await Jobs.Run(plan);
             await Index(root, pool, lifetime.Token);
-            summary.Text = UiText.State(receipt.State) + " · " + plan.Message;
+            summary.Text = receipt.Outcome + " · " + plan.Message;
             InstallResult.ShowFor(this, plan, receipt);
         }
         finally { FinishOperation(); }
@@ -309,7 +309,7 @@ internal sealed class CollectionPage : UserControl
             if (!Confirm(this, preview)) return;
             var plan = new BatchPlan { Name = pool.Name, Stage = pool.Stages[0].Name, Source = pool.Source, Root = root, Destination = destination, Collection = toGame ? name : "", Maps = maps };
             var receipt = await Jobs.Run(plan, inventory);
-            summary.Text = UiText.State(receipt.State) + " · " + plan.Message + " · " + T("Ошибок: ", "Errors: ") + receipt.Failed;
+            summary.Text = receipt.Outcome + " · " + plan.Message + " · " + T("Ошибок: ", "Errors: ") + receipt.Failed;
             InstallResult.ShowFor(this, plan, receipt);
             if (toGame) await Index(root, pool, lifetime.Token);
         }

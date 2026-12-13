@@ -61,10 +61,11 @@ class InstallEngine {
                 try {
                     await Task.WhenAll(groups.Select(async group=> {
                         await workers.WaitAsync(token);
+                        var hashes = new List<string>();
                         try {
                             await control.Wait(token);
                             var requested=group.ToList();
-                            var archives = new Dictionary<string,List<Chart>>(StringComparer.OrdinalIgnoreCase); var missing=new List<Chart>(); var hashes=new List<string>();
+                            var archives = new Dictionary<string,List<Chart>>(StringComparer.OrdinalIgnoreCase); var missing=new List<Chart>();
                             foreach(var map in requested) {
                                 var match = install ? inventory.Match(map) : default;
                                 var local = match.File;
@@ -107,9 +108,7 @@ class InstallEngine {
                             if(!install&&File.Exists(target)){
                                 found=DownloadQueue.Validate(target,missing,token);
                             } else{
-                                bool cached = File.Exists(source);
-                                found=await downloads.Fetch(source,group.Key,missing,settings,control,token,(bytes,total,mirror)=>report(group.Key,bytes,total,mirror+" · "+group.First().Song),log);
-                                if (!cached) Interlocked.Increment(ref receipt.Downloads);
+                                found=await downloads.Fetch(source,group.Key,missing,settings,control,token,(bytes,total,mirror)=>report(group.Key,bytes,total,mirror+" · "+group.First().Song),log, () => Interlocked.Increment(ref receipt.Downloads));
                                 if(!install&&!string.Equals(Path.GetFullPath(source),Path.GetFullPath(target),StringComparison.OrdinalIgnoreCase))
                                     await DownloadQueue.ExportArchive(source,target,token);
                             }
@@ -122,7 +121,7 @@ class InstallEngine {
                             }
                             log("OK expected-checksums="+missing.Count(m=>!string.IsNullOrEmpty(m.Checksum))+"/"+missing.Count+" set="+group.Key+" maps="+string.Join(",",missing.Select(m=>m.Id)));
                         } catch(OperationCanceledException) when(token.IsCancellationRequested) { throw; }
-                        catch(Exception ex) { lock(receipt) { receipt.Failed++; receipt.FailedSets.Add(group.Key); receipt.Errors.Add(string.Join("; ",group.Select(m=>m.Slot+" · "+m.Url))+"\n"+DeskUI.Problem(ex)); receipt.Save(); } log("ERROR set="+group.Key+" "+ex); foreach(var map in group) log(map.Slot+" "+map.Url); }
+                        catch(Exception ex) { lock(receipt) { receipt.Hashes.AddRange(hashes); receipt.Failed++; receipt.FailedSets.Add(group.Key); receipt.Errors.Add(string.Join("; ",group.Select(m=>m.Slot+" · "+m.Url))+"\n"+DeskUI.Problem(ex)); receipt.Save(); } log("ERROR set="+group.Key+" "+ex); foreach(var map in group) log(map.Slot+" "+map.Url); }
                         finally { Interlocked.Increment(ref done); report(group.Key,perSet.TryGetValue(group.Key,out var value)?value.Item1:0,value?.Item2??0,UiText.Pick("Обработано ","Processed ")+done+"/"+groups.Count); workers.Release(); }
                     }));
                     token.ThrowIfCancellationRequested();
@@ -169,7 +168,11 @@ class InstallEngine {
                         receipt.AfterCount = actual.Hashes.Count;
                         receipt.LocalAdded = receipt.AddedHashes.Intersect(existing, StringComparer.OrdinalIgnoreCase).Count();
                         receipt.CollectionCommitted = true;
-                        var index = StableIndex.Read(root, token);
+                    }
+                    if (install && receipt.Hashes.Count > 0)
+                    {
+                        // A cancellation after atomic commit must not masquerade as an uncommitted job.
+                        var index = StableIndex.Read(root, receipt.CollectionCommitted ? CancellationToken.None : token);
                         receipt.IndexKnown = index != null;
                         if (index != null) receipt.PendingImport = receipt.Hashes.Except(index, StringComparer.OrdinalIgnoreCase).ToList();
                     }

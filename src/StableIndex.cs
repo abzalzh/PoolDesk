@@ -44,7 +44,9 @@ internal static class StableIndex
             return n >= 0 && n <= limit ? n : throw new InvalidDataException();
         }
         int version = r.ReadInt32();
-        if (version is < 20191106 or > 20261213) throw new InvalidDataException();
+        if (version is < 20191106 or > 20261213 || !DateOnly.TryParseExact(
+            version.ToString(System.Globalization.CultureInfo.InvariantCulture),"yyyyMMdd",System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None,out _)) throw new InvalidDataException();
         Skip(13); Skip(Length());
         int count = Count(2000000);
         var index = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

@@ -23,7 +23,7 @@ internal sealed class BatchPlan
     internal void Save() => AppPaths.Save(PathName, this);
     internal BatchPlan RetryWith(IEnumerable<Chart> maps) => new()
     {
-        ExplicitRetry = true, Name = Name, Stage = Stage, Source = Source, Root = Root, Destination = Destination, Collection = Collection, Maps = maps.ToList()
+        ExplicitRetry = true, Name = Name, Stage = Stage, Source = Source, Root = Root, Destination = Destination, Collection = Collection, Maps = maps.ToList(), RequireNew = RequireNew == false ? false : null
     };
     public override string ToString() => Name + "  ·  " + Stage + "  ·  " + UiText.State(State);
 }
@@ -52,7 +52,7 @@ internal static class Jobs
             try
             {
                 var plan = AppPaths.Load<BatchPlan>(p);
-                if (plan.Schema != 1 || !Guid.TryParseExact(plan.Id, "N", out _) || plan.Id != Path.GetFileNameWithoutExtension(p) || plan.Maps == null) continue;
+                if (plan.Schema != 1 || !Guid.TryParseExact(plan.Id, "N", out _) || plan.Id != Path.GetFileNameWithoutExtension(p) || plan.Maps == null || plan.Maps.Any(m => m == null)) continue;
                 if ((plan.State is "Running" or "Queued") && !IsPending(plan.Id)) plan.State = "Interrupted";
                 plans.Add(plan);
                 if (plans.Count >= limit) break;

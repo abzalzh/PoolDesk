@@ -65,7 +65,7 @@ class DownloadQueue {
             throw new InvalidDataException("Tournament MD5 is unavailable on this mirror: "+map.Slot+" "+map.Url);
         return found;
     }
-    internal async Task<Dictionary<int,string>> Fetch(string destination,int set,List<Chart> maps,AppSettings settings,DownloadControl control,CancellationToken token,Action<long,long,string> progress,Action<string> log) {
+    internal async Task<Dictionary<int,string>> Fetch(string destination,int set,List<Chart> maps,AppSettings settings,DownloadControl control,CancellationToken token,Action<long,long,string> progress,Action<string> log,Action downloaded=null) {
         if(File.Exists(destination)) {
             try { return Validate(destination,maps,token); }
             catch(Exception ex) when(ex is IOException or InvalidDataException) {
@@ -90,6 +90,7 @@ class DownloadQueue {
                     token.ThrowIfCancellationRequested();
                     File.Move(destination+".part",destination,AppPaths.Inside(destination,AppPaths.Cache));
                     if(File.Exists(destination+".part.json")) File.Delete(destination+".part.json");
+                    downloaded?.Invoke();
                     log("VERIFIED set="+set+" mirror="+mirror+" checksums="+maps.Count(m=>!string.IsNullOrEmpty(m.Checksum))+"/"+maps.Count);
                     return found;
                 } catch(OperationCanceledException) when(token.IsCancellationRequested) { throw; }

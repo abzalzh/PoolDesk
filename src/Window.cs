@@ -518,7 +518,7 @@ class Window : DarkForm {
                 });
                 var receipt = await Jobs.Run(plan, inv, transferControl, scan.Token, progress);
                 inv = null;
-                reports.Add(UiText.State(receipt.State) + " · " + receipt.Summary);
+                reports.Add(receipt.Outcome + " · " + receipt.Summary);
                 if (picker.Groups.Count == 1) InstallResult.ShowFor(this, plan, receipt);
                 if (receipt.State == "Cancelled") break;
             }
@@ -634,7 +634,7 @@ class Window : DarkForm {
                     plan.Snapshot = PoolSnapshot.Capture(pool, wholePool ? "" : stage.Name);
                 var receipt=await Jobs.Run(plan,inventory,transferControl,token,progress);
                 if (install) await CheckLocalMaps();
-                status.Text = UiText.State(receipt.State) + " · " + receipt.Summary;
+                status.Text = receipt.Outcome + " · " + receipt.Summary;
                 NoticeSound.Play(!receipt.Applied);
                 InstallResult.ShowFor(this, plan, receipt);
 

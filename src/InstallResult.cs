@@ -18,25 +18,30 @@ internal sealed class InstallResult : DarkForm
 
     static string Hash(InstallReceipt r, Chart m) =>
         r.ActualHashes?.GetValueOrDefault(m.Id + "/" + m.Key.Hash) ?? m.Key.Hash;
-    static string Status(InstallReceipt r, Chart m)
+    static string Status(InstallReceipt r, Chart m, HashSet<string> recorded, HashSet<string> pending)
     {
         string hash = Hash(r, m);
         if (!m.Available) return "Unresolved";
-        if (hash.Length == 0 || !r.Hashes.Contains(hash, StringComparer.OrdinalIgnoreCase)) return "Unverified";
+        if (hash.Length == 0 || !recorded.Contains(hash)) return "Unverified";
         if (string.IsNullOrEmpty(r.Root)) return "Archive";
         if (r.Collection.Length > 0 && !r.CollectionCommitted) return "Unverified";
         if (!r.IndexKnown) return "Unchecked";
-        return r.PendingImport.Contains(hash, StringComparer.OrdinalIgnoreCase) ? "AwaitingImport" : "Indexed";
+        return pending.Contains(hash) ? "AwaitingImport" : "Indexed";
     }
-    static string Safe(string value) => Regex.IsMatch(value ?? "", @"^[\p{L}\p{N} _.\-·/]{1,80}$") && !value.Contains("..") &&
+    static string Safe(string value) => Regex.IsMatch(value ?? "", @"^[\p{L}\p{N} _.\-·/]{1,80}$") && value != null && !value.Contains("..") &&
         !value.StartsWith('/') && !Regex.IsMatch(value, "(?i)token|secret|password|bearer") ? value : "—";
-    internal static System.Text.Json.JsonElement Report(BatchPlan plan, InstallReceipt r) => System.Text.Json.JsonSerializer.SerializeToElement(new {
+    internal static System.Text.Json.JsonElement Report(BatchPlan plan, InstallReceipt r)
+    {
+        var recorded = r.Hashes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var pending = r.PendingImport.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return System.Text.Json.JsonSerializer.SerializeToElement(new {
         version = BuildInfo.Version, stage = Safe(plan.Stage), state = r.State, r.Requested,
         r.BeforeCount, r.AfterCount, r.CollectionCommitted, r.IndexKnown,
         maps = plan.Maps.Select(m => new { stage = Safe(m.Round ?? plan.Stage), slot = Safe(m.Slot), beatmapId = m.Id,
             beatmapsetId = m.Set, expected = m.Key.Hash, actual = r.ActualHashes?.GetValueOrDefault(m.Id + "/" + m.Key.Hash),
-            status = Status(r, m) })
-    });
+            status = Status(r, m, recorded, pending) })
+        });
+    }
 
     internal InstallResult(BatchPlan plan, InstallReceipt r)
     {
@@ -48,19 +53,21 @@ internal sealed class InstallResult : DarkForm
         var name = DeskUI.Text(r.Pool + "  /  " + r.Stage, 15);
         name.AutoSize = false; name.Height = name.Font.Height + 9; name.AutoEllipsis = true; name.Dock = DockStyle.Top;
         Add(page, name);
-        Add(page, DeskUI.Text(UiText.State(r.State) + "  ·  " + r.Summary));
+        Add(page, DeskUI.Text(r.Outcome + "  ·  " + r.Summary));
         Add(page, DeskUI.Text(T("Запрошено", "Requested") + $" {r.Requested}   ·   " +
             T("Скачано наборов", "Sets downloaded") + $" {r.Downloads}   ·   " +
             T("Добавлено из Songs", "Added from Songs") + $" {r.LocalAdded}   ·   " + T("Без MD5", "No MD5") + $" {r.WithoutChecksum}", 9, Tone.Muted));
         var grid = Grid(T("Слот","Slot"), T("Карта","Beatmap"), "ID", T("Результат","Result"));
         grid.Columns[0].FillWeight = 55; grid.Columns[1].FillWeight = 175;
         grid.Columns[2].FillWeight = 65; grid.Columns[3].FillWeight = 120;
+        var included = r.Hashes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var waiting = r.PendingImport.ToHashSet(StringComparer.OrdinalIgnoreCase);
         grid.VirtualMode = true;
         grid.CellValueNeeded += (_, e) => {
             var m = plan.Maps[e.RowIndex];
             e.Value = e.ColumnIndex switch {
                 0 => m.Slot, 1 => m.Song + " [" + m.Difficulty + "]", 2 => m.Id,
-                _ => Status(r, m) switch {
+                _ => Status(r, m, included, waiting) switch {
                     "Indexed" => T("В индексе osu!", "Indexed by osu!"),
                     "AwaitingImport" => T("Нужен импорт", "Import required"),
                     "Unchecked" => T("Индекс не проверен", "Index unchecked"),
@@ -85,8 +92,10 @@ internal sealed class InstallResult : DarkForm
             string path = PickFile(this, "JSON|*.json", true, "PoolDesk-report.json");
             if (path != null) AppPaths.Save(path, Report(plan, r));
         });
+        var log = Button(T("Журнал","Log"), () => ShowMessage(this,r.Log));
+        log.Visible = File.Exists(r.Log);
         var close = Button(T("Закрыть", "Close"), Close, !pending);
-        Add(page, Row(prepare, details, diagnostic, close));
+        Add(page, Row(prepare, details, diagnostic, log, close));
         CancelButton = close; FitGridPage(page, grid);
         async Task Export()
         {
