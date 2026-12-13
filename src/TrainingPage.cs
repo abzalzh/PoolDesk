@@ -23,7 +23,7 @@ internal sealed class TrainingPage : UserControl
     TeamMember player => players.SelectedItem as TeamMember;
     internal TrainingPage(Func<Pool> currentPool)
     {
-        this.currentPool = currentPool; Dock = DockStyle.Fill; Disposed += (s, e) => { lifetime.Cancel(); lifetime.Dispose(); api.Dispose(); };
+        this.currentPool = currentPool; Dock = DockStyle.Fill; Disposed += (s, e) => { if (!lifetime.IsCancellationRequested) { lifetime.Cancel(); lifetime.Dispose(); api.Dispose(); } };
         var page = Page(); Controls.Add(page); Add(page, DeskUI.Text(T("Тренировки", "Training sheets"), Design.Heading));
         projects.Width = 195; slots.Width = 330;
         page.AutoScroll = true; grid.MinimumSize = new Size(0, 132);
@@ -35,9 +35,11 @@ internal sealed class TrainingPage : UserControl
         grid.Columns[7].FillWeight = 260;
         grid.Columns[6].FillWeight = 145;
         grid.Columns[3].FillWeight = grid.Columns[4].FillWeight = grid.Columns[5].FillWeight = 80;
+        evidence.AutoEllipsis = true;
         Resize += (_, _) => {
             int width = Math.Max(280, ClientSize.Width - LogicalToDeviceUnits(60));
-            notes.MaximumSize = evidence.MaximumSize = new Size(width, 0);
+            notes.MaximumSize = new Size(width, 0);
+            evidence.MaximumSize = new Size(width, Height < LogicalToDeviceUnits(420) ? evidence.Font.Height + 4 : 0);
         };
         grid.Columns[7].MinimumWidth = 135;
         Add(page, Row(projects, Button(T("Новый проект", "New project"), New), Button(T("Импорт пула", "Import pool"), () => _ = GuardAsync(this, ImportPool)), Button(T("Файл проекта…", "Project file…"), Files)));
@@ -379,7 +381,7 @@ internal sealed class TrainingPage : UserControl
             return $"{NameOf(group.Key.PlayerId)} · {group.Key.Scoring} · {group.Key.Mods} · {group.Key.Ruleset}   n={scores.Length}   {T("Медиана", "Median")} {med:N0}   {T("Лучший", "Best")} {scores.Max():N0}   MAD {mad:N0}   Acc {typicalAcc:0.00}%   ΔAcc {trend}   {T("Промахи", "Misses")} ({T("медиана", "median")} / P90) {TrainingProject.Median(misses)} / {misses[tail]}   {project.Consistency(scores.Length, spread)}";
         }).ToList();
         evidence.Text = summaries.Count == 0 ? "" : string.Join("\n", summaries.Take(3));
-        evidence.MaximumSize = new Size(Math.Max(320, ClientSize.Width - 56), 0);
+        evidence.MaximumSize = new Size(Math.Max(320, ClientSize.Width - 56), Height < LogicalToDeviceUnits(420) ? evidence.Font.Height + 4 : 0);
         if (summaries.Count > 3) { evidence.Text += "\n" + T("Все группы — двойной щелчок", "Double-click for all groups"); }
         evidence.Tag = string.Join("\n", summaries);
         evidence.DoubleClick -= AllEvidence; evidence.DoubleClick += AllEvidence;

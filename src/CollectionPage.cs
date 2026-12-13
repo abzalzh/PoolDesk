@@ -62,7 +62,10 @@ internal sealed class CollectionPage : UserControl
             var root = StableRoot(this);
             if (root != null) await RefreshLibrary(root);
         }));
-        Add(page, Row(search, presence, filters, Button(T("Сбросить", "Reset"), ResetFilters), refresh));
+        var reset = Button(T("Сбросить", "Reset"), ResetFilters);
+        description.SetToolTip(refresh, T("Обновить Songs", "Refresh Songs"));
+        description.SetToolTip(reset, T("Сбросить фильтры", "Reset filters"));
+        Add(page, Row(search, presence, filters, reset, refresh));
         Add(page, advanced);
         Add(page, Row(Button(T("Выбрать видимые", "Select visible"), () => Mark(true)), Button(T("Снять с видимых", "Clear visible"), () => Mark(false)), counter));
         EmptyState(grid, DeskIcon.Collection, () => pool == null
@@ -111,7 +114,10 @@ internal sealed class CollectionPage : UserControl
             // ClientSize changes as the scrollbar appears. Using it here could switch
             // the filter row between one and two lines indefinitely at 760 px.
             bool compact = Width - SystemInformation.VerticalScrollBarWidth < LogicalToDeviceUnits(750);
-            search.Width = compact ? 148 : 264;
+            filters.Text = compact ? T("Фильтры","Filters") : T("Ещё фильтры","More filters");
+            reset.Text = compact ? T("Сброс","Reset") : T("Сбросить","Reset");
+            refresh.Text = compact ? T("Обновить","Refresh") : T("Обновить Songs","Refresh Songs");
+            search.Width = compact ? 135 : 264;
             target.Width = compact ? 155 : 240;
         };
         Disposed += ReleaseResources;
