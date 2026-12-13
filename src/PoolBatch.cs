@@ -45,8 +45,9 @@ internal sealed class PoolBatch : DarkForm
         var slotNames = pool.SlotNames();
         if (slotNames.Length > 0) slots.Add(slotNames[0]);
         var mode = Combo(T("Создать", "Create"), T("Дополнить", "Append"), T("Восстановить", "Repair"));
+        mode.Width = Math.Max(180, TextRenderer.MeasureText(T("Восстановить","Repair"),Font).Width+46);
         mode.SelectedIndex = repair ? 2 : 0;
-        var target = Combo(); target.Width = 254; target.DropDownStyle = ComboBoxStyle.DropDown;
+        var target = Combo(); target.Width = 236; target.DropDownStyle = ComboBoxStyle.DropDown;
         target.Items.AddRange(doc.Entries.Select(e => e.Name).Order().ToArray());
         target.AutoCompleteMode = AutoCompleteMode.SuggestAppend; target.AutoCompleteSource = AutoCompleteSource.ListItems;
         var separate = new CheckBox { Text = T("По коллекции на слот", "Split by slot"), AutoSize = true, Margin = new Padding(2, 8, 0, 0) };
@@ -123,7 +124,8 @@ internal sealed class PoolBatch : DarkForm
         var slotGrid = Selector(T("Слоты · пусто = все","Slots · none = all"), slotNames, slots);
         lists.Controls.Add(stageGrid, 0, 0); lists.Controls.Add(slotGrid, 1, 0);
         Add(page, lists, true); page.RowStyles[0].Height = 55;
-        Add(page, Row(mode, target, separate));
+        var stageOptions = Row(mode, target, separate);
+        Add(page, stageOptions);
         Add(page, grid, true); page.RowStyles[2].Height = 45;
         Add(page, warning);
         Add(page, Row(run, cancel)); CancelButton = cancel;

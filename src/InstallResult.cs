@@ -30,13 +30,13 @@ internal sealed class InstallResult : DarkForm
     }
     static string Safe(string value) => Regex.IsMatch(value ?? "", @"^[\p{L}\p{N} _.\-·/]{1,80}$") && !value.Contains("..") &&
         !value.StartsWith('/') && !Regex.IsMatch(value, "(?i)token|secret|password|bearer") ? value : "—";
-    internal static object Report(BatchPlan plan, InstallReceipt r) => new {
+    internal static System.Text.Json.JsonElement Report(BatchPlan plan, InstallReceipt r) => System.Text.Json.JsonSerializer.SerializeToElement(new {
         version = BuildInfo.Version, stage = Safe(plan.Stage), state = r.State, r.Requested,
         r.BeforeCount, r.AfterCount, r.CollectionCommitted, r.IndexKnown,
         maps = plan.Maps.Select(m => new { stage = Safe(m.Round ?? plan.Stage), slot = Safe(m.Slot), beatmapId = m.Id,
             beatmapsetId = m.Set, expected = m.Key.Hash, actual = r.ActualHashes?.GetValueOrDefault(m.Id + "/" + m.Key.Hash),
             status = Status(r, m) })
-    };
+    });
 
     internal InstallResult(BatchPlan plan, InstallReceipt r)
     {

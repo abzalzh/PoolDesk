@@ -46,18 +46,40 @@ internal sealed class WorkspaceButton : Button
     readonly DeskIcon icon;
     readonly bool compact;
     readonly Font titleFont;
-    bool hover;
-    internal bool Current;
+    bool hover, active, pressed;
+    double highlight;
+    readonly Timer fade = new() { Interval = Design.SlideFrame };
+    [System.ComponentModel.DefaultValue(false)]
+    internal bool Current
+    {
+        get => active;
+        set
+        {
+            if (active == value) return;
+            active = value;
+            if (Visible && Design.Animate) fade.Start();
+            else { fade.Stop(); highlight = active ? 1 : 0; }
+            Invalidate();
+        }
+    }
     internal WorkspaceButton(DeskIcon icon, string title, string detail, Action open, bool compact = false)
     {
         this.icon = icon; this.compact = compact;
+        fade.Tick += (_,_) => {
+            double end = active ? 1 : 0;
+            highlight += (end - highlight) * 0.38;
+            if (Math.Abs(end - highlight) < 0.035 || !Visible || !Design.Animate) { highlight = end; fade.Stop(); }
+            Invalidate();
+        };
+        MouseDown += (_,_) => { pressed=true; Invalidate(); };
+        MouseCaptureChanged += (_,_) => { pressed=false; Invalidate(); };
         Text = AccessibleName = title; AccessibleDescription = detail;
         Font = new Font("Segoe UI", 10); titleFont = new Font("Segoe UI Semibold", 11);
         Dock = DockStyle.Fill; Cursor = Cursors.Hand; FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0;
         Margin = new Padding(0, 0, 0, 6); DoubleBuffered = true;
         Click += (s, e) => Guard(this, open);
     }
-    protected override void Dispose(bool disposing) { if (disposing) titleFont.Dispose(); base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { titleFont.Dispose(); fade.Dispose(); } base.Dispose(disposing); }
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
     protected override void OnPaint(PaintEventArgs e)
@@ -70,7 +92,7 @@ internal sealed class WorkspaceButton : Button
         if (bounds.Width < 4 || bounds.Height < 4) return;
         using var shape = new GraphicsPath();
         shape.AddRoundedRectangle(bounds, new Size(U(Design.Radius), U(Design.Radius)));
-        using var fill = new SolidBrush(Current || hover ? p.Selected : compact ? p.Canvas : p.Surface);
+        using var fill = new SolidBrush(pressed ? p.Stroke : hover ? p.Selected : Design.Blend(compact ? p.Canvas : p.Surface, p.Selected, highlight));
         g.FillPath(fill, shape);
         if (!compact || Focused && ShowFocusCues)
         {

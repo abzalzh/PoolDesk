@@ -26,6 +26,23 @@ class DarkForm : Form {
         TextChanged += delegate { caption.Text = Text; };
         RefreshChromeLanguage();
     }
+    protected override void OnLoad(EventArgs e)
+    {
+        if (TopLevel && Modal && Design.Animate && StartPosition != FormStartPosition.Manual)
+        {
+            Opacity = 0.83;
+            long began = Environment.TickCount64;
+            var fade = new Timer { Interval = Design.SlideFrame };
+            fade.Tick += (_,_) => {
+                double t = Math.Min(1, (Environment.TickCount64 - began) / (double)Design.FeedbackDuration);
+                Opacity = 1 - 0.17 * (1-t)*(1-t);
+                if (t >= 1) fade.Stop();
+            };
+            Disposed += (_,_) => fade.Dispose();
+            fade.Start();
+        }
+        base.OnLoad(e);
+    }
     protected override void OnShown(EventArgs e) {
         if (TopLevel) {
             var area = Screen.FromControl(this).WorkingArea;

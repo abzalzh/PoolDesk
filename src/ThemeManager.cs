@@ -53,10 +53,31 @@ internal static class ThemeManager {
         return Tone.Canvas;
     }
     internal static void Apply(Control root,bool light) => Apply(root,light ? Palette.Light : Palette.Current);
+    static void PaintArrows(object sender, PaintEventArgs e)
+    {
+        if (SystemInformation.HighContrast || sender is not Control c) return;
+        var p = Palette.Current;
+        var g = e.Graphics;
+        g.Clear(p.Raised);
+        int mid = c.Width/2, y = c.Height/4;
+        using var pen = new Pen(p.Text,1.4f);
+        g.DrawLines(pen,new[]{new Point(mid-3,y+1),new Point(mid,y-2),new Point(mid+3,y+1)});
+        g.DrawLines(pen,new[]{new Point(mid-3,c.Height-y-2),new Point(mid,c.Height-y+1),new Point(mid+3,c.Height-y-2)});
+    }
     internal static void Apply(Control root) => Apply(root,Palette.Current);
     internal static void Apply(Control c,Palette p) {
         var style=roles.GetValue(c,x=>new Role{Value=Initial(x)});
         var role=style.Value;
+        if (c is NumericUpDown numeric)
+        {
+            numeric.BorderStyle = BorderStyle.FixedSingle;
+            foreach (Control arrows in numeric.Controls)
+                if (arrows is not TextBoxBase)
+                {
+                    arrows.Paint -= PaintArrows;
+                    arrows.Paint += PaintArrows;
+                }
+        }
         if (c is TextBox input) input.BorderStyle=BorderStyle.FixedSingle;
         if (c is ComboBox box) box.FlatStyle=FlatStyle.Flat;
         if (c is TextBox or ComboBox or ScrollBar or NumericUpDown or ScrollableControl { AutoScroll: true } and not Form) style.Chrome ??= new ControlChrome(c);

@@ -24,6 +24,10 @@ internal static class Design
     internal const float Body = 10, Heading = 17, Section = 13;
     internal const int Gap = 8, Inset = 18, ControlHeight = 34, RowHeight = 36, Radius = 8, Icon = 22;
     internal const int SlideFrame = 15, SlideDuration = 175, MotionFrame = 33, SearchDelay = 145;
+    internal const int FeedbackDuration = 140;
+    internal static bool Animate => AppSettings.Current.Motion && SystemInformation.UIEffectsEnabled && !SystemInformation.HighContrast;
+    internal static Color Blend(Color from,Color to,double t) => Color.FromArgb(
+        (int)Math.Round(from.R + (to.R-from.R)*t), (int)Math.Round(from.G + (to.G-from.G)*t), (int)Math.Round(from.B + (to.B-from.B)*t));
     internal static Color Hover(Palette p, bool primary) => primary ? Color.FromArgb(
         (p.Accent.R * 9 + p.Text.R) / 10, (p.Accent.G * 9 + p.Text.G) / 10, (p.Accent.B * 9 + p.Text.B) / 10) : p.Selected;
 }

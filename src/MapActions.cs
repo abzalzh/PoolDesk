@@ -73,11 +73,16 @@ internal static class MapActions
             var match = lookup(map);
             var p = Palette.Current;
             menu.BackColor = p.Surface; menu.ForeColor = p.Text;
+            void Copy(string value)
+            {
+                Clipboard.SetText(value);
+                (grid.TopLevelControl as Shell)?.Notify(T("Скопировано","Copied"));
+            }
             void Item(string text, Action action, bool enabled = true)
             {
                 var button = menu.Items.Add(text, null, (_, _) => Guard(grid, action));
                 button.Enabled = enabled;
-                button.Padding = new Padding(8, 4, 8, 4);
+                button.Padding = new Padding(10, 5, 10, 5);
                 button.ForeColor = enabled ? p.Text : p.Muted;
             }
             Item(T("Открыть на osu.ppy.sh", "Open on osu.ppy.sh"), () => Process.Start(new ProcessStartInfo(map.Url) { UseShellExecute = true })?.Dispose(), map.Id > 0);
@@ -88,10 +93,10 @@ internal static class MapActions
             Item(T("Прослушать MP3 / WAV", "Play MP3 / WAV"), () => Play(match.File, map), match.Installed);
             if (playing) Item(T("Остановить аудио", "Stop audio"), Stop);
             menu.Items.Add(new ToolStripSeparator());
-            Item(T("Скопировать Beatmap ID", "Copy Beatmap ID"), () => Clipboard.SetText(map.Id.ToString()), map.Id > 0);
-            Item(T("Скопировать Beatmapset ID", "Copy Beatmapset ID"), () => Clipboard.SetText(map.Set.ToString()), map.Set > 0);
-            Item(T("Скопировать ссылку", "Copy link"), () => Clipboard.SetText(map.Url), map.Id > 0);
-            Item(T("Скопировать название", "Copy title"), () => Clipboard.SetText(map.Song), !string.IsNullOrEmpty(map.Song));
+            Item(T("Скопировать Beatmap ID", "Copy Beatmap ID"), () => Copy(map.Id.ToString()), map.Id > 0);
+            Item(T("Скопировать Beatmapset ID", "Copy Beatmapset ID"), () => Copy(map.Set.ToString()), map.Set > 0);
+            Item(T("Скопировать ссылку", "Copy link"), () => Copy(map.Url), map.Id > 0);
+            Item(T("Скопировать название", "Copy title"), () => Copy(map.Song), !string.IsNullOrEmpty(map.Song));
             menu.Items.Add(new ToolStripSeparator());
             var shell = grid.TopLevelControl as Shell;
             Item(T("В тренировочный проект…", "Add to practice project…"), () => shell.AddToPractice(stage(), map), shell != null && map.Available && !busy());

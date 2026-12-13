@@ -42,17 +42,24 @@ internal sealed class TeamSheet : DarkForm
         var slots = project.Slots.Where(s => !s.Archived).ToArray();
         var roster = project.Players.ToArray();
         var page = Page(); Body.Controls.Add(page);
-        var profile = Combo(TrainingProject.Profiles); profile.SelectedIndex = 1;
+        var profile = Combo(TrainingProject.Profiles); profile.SelectedIndex = 1; profile.Width = TextRenderer.MeasureText("Stable ScoreV2",Font).Width + 50;
         var mods = Combo(new[] { T("По слоту", "Slot mods") }.Concat(new[]{"NM","HD","HR","DT"}
             .Concat(project.Attempts.Select(a=>a.Mods)).Distinct(StringComparer.OrdinalIgnoreCase)).ToArray());
-        mods.Width = 120;
+        mods.Width = Math.Max(130, TextRenderer.MeasureText(mods.Items[0].ToString(),Font).Width + 50);
         var metric = Combo(T("Лучший счёт","Best score"), T("Медиана счёта","Median score"), T("Точность · медиана","Accuracy · median"),
             T("Промахи · медиана","Misses · median"), T("Попытки","Attempts"));
-        metric.Width = 180;
-        var grid = Grid(new[] { T("Стадия / слот","Stage / slot") }.Concat(roster.Select(p=>p.Name.Replace("&","&&"))).ToArray());
+        metric.Width = metric.Items.Cast<string>().Max(v=>TextRenderer.MeasureText(v,Font).Width) + 46;
+        var grid = Grid(new[] { T("Стадия / слот","Stage / slot") }.Concat(roster.Select(p=>p.Name)).ToArray());
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
-        grid.Columns[0].Width = 194; grid.Columns[0].Frozen = true;
-        for (int i=1; i<grid.Columns.Count; i++) grid.Columns[i].Width = 133;
+        grid.Columns[0].Width = 184; grid.Columns[0].Frozen = true;
+        void Columns()
+        {
+            int free = grid.ClientSize.Width - grid.Columns[0].Width - SystemInformation.VerticalScrollBarWidth - 5;
+            int width = Math.Clamp(free / roster.Length, 122, 275);
+            for (int i=1; i<grid.Columns.Count; i++) grid.Columns[i].Width = width;
+        }
+        grid.Resize += (_,_) => Columns();
+        Columns();
         grid.MultiSelect = false; grid.SelectionMode = DataGridViewSelectionMode.CellSelect; grid.VirtualMode = true;
         var lineup = DeskUI.Text(""); var context = DeskUI.Text("", 9, Tone.Muted);
         foreach (var label in new[]{lineup, context}) { label.Dock = DockStyle.Top; label.AutoSize = false; label.AutoEllipsis = true; label.Height = label.Font.Height + 5; }
@@ -100,6 +107,10 @@ internal sealed class TeamSheet : DarkForm
                 last = point;
                 if (i == series.Length-1) break;
             }
+        };
+        grid.CellToolTipTextNeeded += (_,e) => {
+            if (e.RowIndex >= 0 && e.ColumnIndex == 0) e.ToolTipText = slots[e.RowIndex].ToString();
+            if (e.ColumnIndex > 0) e.ToolTipText = roster[e.ColumnIndex-1].Name;
         };
         grid.CellValueNeeded += (_,e) => {
             var slot = slots[e.RowIndex];
