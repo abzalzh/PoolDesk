@@ -15,6 +15,7 @@ internal class Preferences : DarkForm
     internal Preferences()
     {
         Text = T("Настройки", "Settings") + " · PoolDesk"; Font = new Font("Segoe UI", 10); Size = new Size(760, 565); MinimumSize = new Size(610, 425); StartPosition = FormStartPosition.CenterParent;
+        Body.SuspendLayout(); content.SuspendLayout();
         Body.Padding = new Padding(14);
         var columns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         columns.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145)); columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -92,14 +93,18 @@ internal class Preferences : DarkForm
         }, true);
         var close = Button(T("Отмена", "Cancel"), () => DialogResult = DialogResult.Cancel);
         var footer = Row(save, close); footer.FlowDirection = FlowDirection.RightToLeft; footer.Dock = DockStyle.Bottom; Body.Controls.Add(footer); AcceptButton = save; CancelButton = close;
+        section.ResumeLayout(false);
         categories.SelectedIndex = 0;
+        content.ResumeLayout(true); Body.ResumeLayout(true);
     }
     internal void SelectGameTab() => categories.SelectedIndex = 1;
     void Category(string name)
     {
+        section?.ResumeLayout(false);
         var tab = new Panel { Dock = DockStyle.Fill, Visible = false, AutoScroll = true };
         categories.Items.Add(name); content.Controls.Add(tab);
         section = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Padding = new Padding(14) };
+        section.SuspendLayout();
         section.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43)); section.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 57));
         tab.Controls.Add(section); var heading = DeskUI.Text(name, 16); Add(section, heading); section.SetColumnSpan(heading, 2);
     }

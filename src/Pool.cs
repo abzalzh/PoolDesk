@@ -36,12 +36,13 @@ class Chart {
     internal bool Matches(string[] terms)
     {
         if (terms.Length == 0) return true;
+        Span<char> number = stackalloc char[12];
         foreach (var term in terms)
         {
             const StringComparison match = StringComparison.OrdinalIgnoreCase;
             if (Slot?.Contains(term, match) == true || Song?.Contains(term, match) == true ||
                 Creator?.Contains(term, match) == true || Difficulty?.Contains(term, match) == true) continue;
-            if (term.Length > 0 && char.IsAsciiDigit(term[0]) && Id.ToString().Contains(term, match)) continue;
+            if (term.Length > 0 && char.IsAsciiDigit(term[0]) && Id.TryFormat(number, out int size) && number[..size].Contains(term.AsSpan(), match)) continue;
             return false;
         }
         return true;

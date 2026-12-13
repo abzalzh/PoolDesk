@@ -63,6 +63,11 @@ internal sealed class CollectionPage : UserControl
             if (root != null) await RefreshLibrary(root);
         }));
         var reset = Button(T("Сбросить", "Reset"), ResetFilters);
+        foreach (var action in new[] { filters,reset,refresh })
+        {
+            action.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            action.Padding = new Padding(4,1,4,1);
+        }
         description.SetToolTip(refresh, T("Обновить Songs", "Refresh Songs"));
         description.SetToolTip(reset, T("Сбросить фильтры", "Reset filters"));
         Add(page, Row(search, presence, filters, reset, refresh));
@@ -213,6 +218,9 @@ internal sealed class CollectionPage : UserControl
     }
     List<Chart> sortedSource, sorted;
     int sortOrder;
+    List<Chart> countedMaps;
+    LocalInventory countedLibrary;
+    (int installed, int missing, int conflicts, int archives) cachedCounts;
     void Filter()
     {
         if (loading) return;
@@ -232,8 +240,10 @@ internal sealed class CollectionPage : UserControl
             var terms = term.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             query = query.Where(m => m.Matches(terms));
         }
-        if (min.Value > 0 || max.Value < 100) query = query.Where(m => m.Stars >= (double)min.Value && m.Stars <= (double)max.Value);
-        if (status.SelectedIndex > 0) query = query.Where(m => m.Status == (string)status.SelectedItem);
+        double low = (double)min.Value, high = (double)max.Value;
+        if (low > 0 || high < 100) query = query.Where(m => m.Stars >= low && m.Stars <= high);
+        if (status.SelectedIndex > 0 && status.SelectedItem is string selectedStatus)
+            query = query.Where(m => m.Status == selectedStatus);
         int filter = presence.SelectedIndex;
         if (filter > 0) query = query.Where(m => filter switch {
             1 => Match(m).Installed, 2 => Match(m).State == MapState.Missing,
@@ -243,14 +253,24 @@ internal sealed class CollectionPage : UserControl
         visibleMaps = query == sorted ? sorted : query.ToList();
         SetRows(grid, visibleMaps.Count);
         int installed = 0, missing = 0, conflicts = 0, archives = 0;
-        if (library != null) foreach (var m in visibleMaps)
+        if (visibleMaps == sorted && maps == countedMaps && library == countedLibrary)
+            (installed, missing, conflicts, archives) = cachedCounts;
+        else if (library != null)
         {
-            switch (Match(m).State)
+            foreach (var m in visibleMaps)
             {
-                case MapState.InstalledExact: case MapState.InstalledById: installed++; break;
-                case MapState.Missing: missing++; break;
-                case MapState.DifferentVersion: conflicts++; break;
-                case MapState.ArchiveOnly: archives++; break;
+                switch (Match(m).State)
+                {
+                    case MapState.InstalledExact: case MapState.InstalledById: installed++; break;
+                    case MapState.Missing: missing++; break;
+                    case MapState.DifferentVersion: conflicts++; break;
+                    case MapState.ArchiveOnly: archives++; break;
+                }
+            }
+            if (visibleMaps == sorted)
+            {
+                countedMaps = maps; countedLibrary = library;
+                cachedCounts = (installed, missing, conflicts, archives);
             }
         }
         totals = library == null ? T("Нет индекса Songs", "Songs unchecked") :

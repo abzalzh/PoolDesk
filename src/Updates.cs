@@ -72,8 +72,13 @@ internal static class Updates
                     long count = 0; int previous = -1;
                     byte[] buffer = new byte[131072];
                     int n;
-                    while ((n = await input.ReadAsync(buffer,token).ConfigureAwait(false)) != 0)
+                    using var readLimit = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    while (true)
                     {
+                        readLimit.CancelAfter(TimeSpan.FromSeconds(45));
+                        n = await input.ReadAsync(buffer,readLimit.Token).ConfigureAwait(false);
+                        readLimit.CancelAfter(Timeout.Infinite);
+                        if (n == 0) break;
                         count += n;
                         if (count > info.Size) throw new InvalidDataException();
                         await output.WriteAsync(buffer.AsMemory(0,n),token).ConfigureAwait(false);
@@ -109,7 +114,8 @@ internal static class Updates
                 if (!automatic) DarkForm.ShowMessage(owner.FindForm(),T("Нет более свежей стабильной версии.","No newer stable release found."));
                 return;
             }
-            if (automatic && (!owner.Enabled || Jobs.Busy)) return;
+            if (automatic && (!owner.Enabled || Jobs.Busy || !AppSettings.Current.AutoUpdates)) return;
+            automatic = false;
             using var prompt = new UpdatePrompt(update);
             if (prompt.ShowDialog(owner.TopLevelControl) != DialogResult.OK) return;
             var shell = Application.OpenForms.OfType<Shell>().FirstOrDefault();
