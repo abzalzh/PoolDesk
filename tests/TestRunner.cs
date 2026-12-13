@@ -141,7 +141,7 @@ partial class TestRunner {
        try
        {
            WorkspaceCases(args.Contains("--live")); FeatureCases(); ReleaseCases(); PolishCases();
-           ReliabilityCases(); ScoreCases(); SyncCases(); InterfaceCases();
+           ReliabilityCases(); ScoreCases(); SyncCases(); InterfaceCases(); UpgradeCases();
        }
        catch (Exception error) { failure = error; }
        finally { Application.ExitThread(); }
@@ -155,4 +155,3 @@ partial class TestRunner {
   } catch(Exception ex) { Console.Error.WriteLine(ex); return 1; }
  }
 }
-
