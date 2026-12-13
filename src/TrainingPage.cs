@@ -41,7 +41,7 @@ internal sealed class TrainingPage : UserControl
         };
         grid.Columns[7].MinimumWidth = 135;
         Add(page, Row(projects, Button(T("Новый проект", "New project"), New), Button(T("Импорт пула", "Import pool"), () => _ = GuardAsync(this, ImportPool)), Button(T("Файл проекта…", "Project file…"), Files)));
-        Add(page, Row(mode, slots, players, Button(T("Команда…", "Roster…"), Roster), Button("osu! API…", () => _ = GuardAsync(this, Sync)), Button("scores.db…", () => _ = GuardAsync(this, ImportLocal))));
+        Add(page, Row(mode, slots, players, Button(T("Команда…", "Roster…"), Roster), Button(T("Таблица", "Team sheet"), Sheet), Button("osu! API…", () => _ = GuardAsync(this, Sync)), Button("scores.db…", () => _ = GuardAsync(this, ImportLocal))));
         Add(page, notes); Add(page, grid, true); Add(page, evidence);
         Add(page, Row(Button(T("Записать попытку", "Record attempt"), Record, true), Button(T("План карты", "Map plan"), Plan), Button(T("План тренировок", "Practice planner"), Planner), Button(T("История версий", "Pool history"), () => { if (project != null) DarkForm.ShowMessage(FindForm(), string.Join("\n", project.Changes.AsEnumerable().Reverse())); })));
         FitGridPage(page, grid, true);
@@ -325,16 +325,24 @@ internal sealed class TrainingPage : UserControl
         }
         finally { if (!IsDisposed) Enabled = true; }
     }
-    void Record()
+    void Sheet()
+    {
+        if (project == null || !project.Slots.Any(s=>!s.Archived))
+            throw new InvalidOperationException(T("Сначала добавь карты в проект.", "Add maps to a project first."));
+        using var table = new TeamSheet(project, RecordFor);
+        table.ShowDialog(FindForm());
+    }
+    void Record() => RecordFor(this, slot, player, "Stable ScoreV2", null);
+    void RecordFor(Control owner, PracticeSlot slot, TeamMember player, string scoring, string suggestedMods)
     {
         if (project == null || slot == null || player == null) return;
         using var editor = new EntryForm(player.Name + " · " + slot.Slot);
         var score = editor.Number(T("Счёт", "Score"), 0, 2000000000); var accuracy = editor.Number(T("Точность, %", "Accuracy %"), 2, 100, 100);
         var combo = editor.Number(T("Комбо", "Combo"), 0, 100000); var misses = editor.Number(T("Промахи", "Miss"), 0, 100000);
-        var profile = editor.Select(T("Система подсчёта", "Scoring system"), TrainingProject.Profiles, "Stable ScoreV2");
-        var mods = editor.Field(T("Моды", "Mods"), Ratings.ModsForSlot(slot.Slot) ?? "NM");
+        var profile = editor.Select(T("Система подсчёта", "Scoring system"), TrainingProject.Profiles, scoring);
+        var mods = editor.Field(T("Моды", "Mods"), suggestedMods ?? Ratings.ModsForSlot(slot.Slot) ?? "NM");
         var time = editor.Date(T("Дата тренировки", "Practice time")); var note = editor.Field(T("Заметка", "Notes"), "");
-        if (!editor.Accept(this)) return;
+        if (!editor.Accept(owner)) return;
         string modText = mods.Text.Trim().ToUpperInvariant(); if (modText == "") throw new IOException(T("Укажи моды или введи NM для игры без модов.", "Enter the mods or use NM for no mods."));
         project.Attempts.Add(new Attempt
         {
