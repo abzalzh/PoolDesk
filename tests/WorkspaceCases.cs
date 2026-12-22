@@ -165,7 +165,7 @@ partial class TestRunner
         });
         if (live) Test("live Collector metadata and selected mirror install into isolated fixture", () =>
         {
-            var pool = Pump(Pool.Load(Pool.ExampleCollection)); var tour = Pump(Pool.Load("https://osucollector.com/tournaments/73")); Check(pool.Stages[0].Maps.Count > 0 && tour.Stages.Count > 0, "live sources");
+            var pool = Pump(Pool.Load(Pool.ExampleCollection)); var tour = Pump(Pool.Load(Pool.ExampleTournament)); Check(pool.Stages[0].Maps.Count > 0 && tour.Stages.Count > 0, "live sources");
             var map = pool.Stages[0].Maps.Where(m => m.Available && m.Checksum?.Length == 32 && m.Mode == "osu" && m.Length > 40 && m.Length < 100).OrderBy(m => m.Set).ThenBy(m => m.Id).First();
             var game = Dir("live-game"); File.WriteAllBytes(Path.Combine(game, "osu!.exe"), Array.Empty<byte>());
             var settings = new AppSettings { Attempts = 1, ParallelDownloads = 1, Mirrors = new() { "Sayobot", "Catboy", "Nerinyan" } };

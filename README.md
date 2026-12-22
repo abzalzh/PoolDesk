@@ -1,4 +1,4 @@
-# PoolDesk 2.5.0
+# PoolDesk 2.6.0
 
 **[English](#english) · [Русский](#русский)**
 
@@ -10,12 +10,12 @@
 
 PoolDesk is an unofficial Windows x64 companion for osu!stable. Import a tournament pool, build collections for each slot and keep a local record of solo or team practice. The app uses C#, .NET 10 and Windows Forms. Most features work without an account.
 
-![Tournament selection and local difficulty status in PoolDesk](docs/screenshots/tournament-en-250.png)
+![Tournament selection and local difficulty status in PoolDesk](docs/screenshots/tournament-en-260.png)
 
 ### Installation and updates
 
 1. Choose **PoolDesk-…-Setup.exe** from [Releases](https://github.com/abzalzh/PoolDesk/releases/latest). For portable use, extract the entire **win-x64.zip** to a writable folder and run **PoolDesk.exe**. Choose the compiled package, since GitHub's source archives contain code. The latest public release may predate this branch.
-2. Compare the download with `SHA256SUMS.txt` from the same build. On Windows, run `Get-FileHash .\PoolDesk-2.5.0-Setup.exe -Algorithm SHA256` for a 2.5.0 installer. The desktop runtime is bundled. The star calculator may need the x64 Microsoft Visual C++ runtime.
+2. Compare the download with `SHA256SUMS.txt` from the same build. On Windows, run `Get-FileHash .\PoolDesk-2.6.0-Setup.exe -Algorithm SHA256` for a 2.6.0 installer. The desktop runtime is bundled. The star calculator may need the x64 Microsoft Visual C++ runtime.
 3. Open **Settings → osu!stable** and check the folder containing `osu!.exe`. PoolDesk reads the configured Songs location. Close stable before installing or editing collections.
 4. **Settings → About** offers a manual check and an optional daily startup check. Read the release notes, download Setup inside PoolDesk and confirm the launch separately. The app verifies the repository, version, size and [GitHub asset SHA-256](https://docs.github.com/en/rest/releases/assets). Without a verifiable installer it stops. Setup installs the Windows app. A portable folder remains unchanged.
 
@@ -24,34 +24,34 @@ PoolDesk is an unofficial Windows x64 companion for osu!stable. Import a tournam
 | Goal | Where to start |
 | --- | --- |
 | Continue the last pool, resume practice or inspect a job | Home |
-| Select difficulties from an osu!Collector collection | Download collection |
-| Combine stages, split by slot or check an entire pool | Tournament pools |
-| Inspect, merge, export and restore local collections | Collection manager |
-| Record attempts, plan lineups and compare players | Training sheets |
+| Select difficulties from an osu!Collector collection | Download maps |
+| Combine stages, split by slot or check an entire pool | Tournaments |
+| Inspect, merge, export and restore local collections | My collections |
+| Record attempts, plan lineups and compare players | Practice |
 | Pause, retry, cancel, inspect or undo a job | Downloads |
 
-F10 opens the menu. Esc closes it. Ctrl+F focuses search in collections and pools. Right-click a difficulty or use Shift+F10 for links, IDs, local audio, its folder and actions to add it to a project or collection.
+Press Ctrl+L to open a tournament or collection link from any page. Ctrl+O opens a pool file. Ctrl+F focuses search in maps, tournaments, local collections and downloads. F10 opens the menu and Esc closes it. Right-click a difficulty or use Shift+F10 for links, IDs, local audio, its folder and actions to add it to a project or collection.
 
 ### Tournament mappools
 
-Open a public [osu!Collector](https://osucollector.com/) tournament link, a saved JSON pool or a CSV. Use **Stages and slots** to select rounds and slots together. All stages start selected. Clear the slot selection to include every slot in the chosen rounds. **Split by slot** creates or extends one collection per slot. Review the names and counts before installing. Change naming templates in **Settings → osu!stable** with `{pool}`, `{stage}` and `{slot}`.
+Open a public [osu!Collector](https://osucollector.com/) tournament link, a saved JSON pool or a CSV. Choose **Install** to review the number of selected maps, filtered maps or all maps in the current stage. Clear **Add to collection** for a files-only install. Use **Stages and slots** to select rounds and slots together. All stages start selected. Clear the slot selection to include every slot in the chosen rounds. **Split by slot** creates or extends one collection per slot. Review the names and counts before installing. Change naming templates in **Settings → osu!stable** with `{pool}`, `{stage}` and `{slot}`.
 
 For example, choose NM1 and HD1, then deselect qualifiers to prepare two collections for the bracket. Keep split off to put both into one named collection. Multiple collections are committed individually. Cancelling preserves previously completed groups and their undo records.
 
-**Actions → Check entire tournament** scans every stage. **Download missing only** fills gaps in Songs without editing collection membership. To repair an existing collection, choose **Actions → Repair collection**, select its exact name and the relevant slots, then confirm. Matching local difficulties are linked without a download. A different checksum requires the correct revision. PoolDesk preserves older files and personal additions.
+**More → Check entire tournament** scans every stage. **Install missing tournament maps** fills gaps in Songs without editing collection membership. To repair an existing collection, choose **More → Repair collection**, select its exact name and the relevant slots, then confirm. Matching local difficulties are linked without a download. A different checksum requires the correct revision. PoolDesk preserves older files and personal additions.
 
 ![Choosing stages and slots](docs/screenshots/batch-250.png)
 
 ### Collection management
 
-Search by artist, title, creator or beatmap ID, then filter by difficulty, status and local availability. Space toggles a row. Changing the filter keeps earlier selections. An archive can supply a missing difficulty after verification. Without a source MD5 only the ID can be checked.
+Search by artist, title, creator or beatmap ID, then filter by difficulty, status and local availability. Paste a full osu! beatmap link to match an exact difficulty. Space toggles a row and Ctrl+A checks the visible rows. Use **Selected only** to review your choices. Changing the filter keeps earlier selections. An archive can supply a missing difficulty after verification. Without a source MD5 only the ID can be checked.
 
 The manager reads `collection.db` and Songs separately. Inspect missing files, open an entry's details or export a collection. Back up before a restore. A restore replaces the collection database after confirmation. Merging adds entries. Editing membership leaves the files in Songs intact.
 
-Drop a single CSV or JSON onto the app. On a collection or tournament page, the file opens in that context. For CSV use UTF-8, decimal points and a header row. The first four fields below are required.
+Use Ctrl+O or drop a single file on Home. PoolDesk reads the JSON source type. A CSV with a stage or slot column opens as a tournament. Without either column it opens as a collection. The file buttons inside the two pages let you choose a specific context. For CSV use UTF-8, decimal points and a header row. The first four fields below are required.
 
 ```csv
-beatmapId,beatmapsetId,title,difficulty,stage,slot,stars,bpm,length,creator,status,checksum,downloadBytes
+beatmapId,beatmapsetId,title,difficulty,stage,slot,stars,bpm,length,creator,status,checksum,downloadBytes,cs,ar,od,hp,mode
 ```
 
 ### Smart Sync
@@ -61,6 +61,8 @@ Install a uniquely named stage or the entire tournament in one collection. Reope
 ![Smart Sync preview](docs/screenshots/smart-sync.png)
 
 ### Solo and team training
+
+Select a manual attempt and press Enter or double-click to correct it. Deletion requires confirmation. Results from scores.db and the osu! API stay read-only. On small screens **More** holds project, team, import and statistics tools.
 
 1. Create a project and import a pool. Add teammates and set the team size under **Roster**. Mark map priorities, Pick, Ban or Protect and notes in the map plan.
 2. For solo practice, start with **Practice planner**. The queue highlights unplayed maps, small samples and inconsistent accuracy. Record a few runs using the same scoring system and mods.
@@ -77,11 +79,11 @@ Install a uniquely named stage or the entire tournament in one collection. Reope
 - **Settings → Mirrors** checks a small sample from each mirror. Automatic selection tries the quickest successful response first and keeps fallback mirrors. A successful probe cannot guarantee that a given map or checksum is available.
 - Collector responses are cached in memory for 20 seconds. Requests are spaced out and rate limits trigger a cooldown. Remote requests go to the relevant services, including GitHub for updates. The osu! API secret and token stay in memory for the session.
 - Settings, recent sources, history, logs, jobs and projects live in `%LOCALAPPDATA%\PoolDesk`. **Settings → About → Back up to ZIP** includes saved data and an available `collection.db` from the configured game folder. It excludes map caches, Songs and score databases. Keep this archive private. To restore manually, close both programs, back up the current data and copy the required files from `PoolDesk/`. Restore `osu/collection.db` separately through the manager.
-- The installer reads the saved [stable index](https://github.com/ppy/osu/wiki/Legacy-database-file-structure) and rechecks collection membership after writing. **Downloads → Details** shows the installation-time report. JSON diagnostics contain slot labels, IDs, MD5s and outcomes. Review labels before sharing. No game database is uploaded.
+- The installer reads the saved [stable index](https://github.com/ppy/osu/wiki/Legacy-database-file-structure) and rechecks collection membership after writing. **Downloads** lets you search jobs and filter for **Needs attention**. Open a report and use **Check import** to refresh the saved index status without downloading any maps. JSON diagnostics contain slot labels, IDs, MD5s and outcomes. Review labels before sharing. No game database is uploaded.
 
 ### FAQ
 
-**Why does a collection show fewer maps than the installer?** A file may exist in Songs and its MD5 may be listed in the collection while stable has yet to index it. Press F5 in song select. If maps remain missing, choose **Prepare .osz** in the report for unchanged PoolDesk folders. Drag the copies into the game, then close stable and recheck. The [official import guide](https://osu.ppy.sh/wiki/en/Beatmap/Packs) explains how stable handles archives. An unavailable index leaves the result unverified.
+**Why does a collection show fewer maps than the installer?** A file may exist in Songs and its MD5 may be listed in the collection while stable has yet to index it. Press F5 in song select, close the game and click **Check import**. If maps remain missing, choose **Prepare .osz** in the report for unchanged PoolDesk folders. Drag the copies into the game, then close stable and recheck. The [official import guide](https://osu.ppy.sh/wiki/en/Beatmap/Packs) explains how stable handles archives. An unavailable index leaves the result unverified.
 
 **Can I repeat a partial installation?** Yes. Select the target in Repair or retry the incomplete job. Existing hashes stay unique. A mirror may only have a different version. Check the report before retrying.
 
@@ -135,11 +137,11 @@ The application license does not cover music, beatmaps, images, trademarks, or e
 
 [Что изменилось](CHANGELOG.md) · [Проверки и ограничения](TEST-REPORT.md)
 
-![Продолжение турнира, недавние источники, проект и статус osu!stable](docs/screenshots/home-250.png)
+![Продолжение турнира, недавние источники, проект и статус osu!stable](docs/screenshots/home-260.png)
 
 ## Первый запуск
 
-Распакуй portable ZIP и запусти **PoolDesk.exe** либо воспользуйся установщиком. Через **☰ → Настройки → osu!stable** можно выбрать папку с `osu!.exe`. Кнопка **Тема** находится в верхней панели. Доступны системная, светлая, тёмная и фиолетовая темы. В настройках можно отключить анимации меню и фона, сменить язык без перезапуска, зеркала, видео и лимиты кеша.
+Распакуй portable ZIP и запусти **PoolDesk.exe** либо воспользуйся установщиком. Через **Настройки → osu!stable** можно выбрать папку с `osu!.exe`. Кнопка **Тема** находится в верхней панели. Доступны системная, светлая, тёмная и фиолетовая темы. В настройках можно отключить анимации меню и фона, сменить язык без перезапуска, зеркала, видео и лимиты кеша.
 
 В **Настройки → О программе** можно включить ежедневную проверку версий. После просмотра изменений скачай Setup прямо из программы и отдельно подтверди его запуск. PoolDesk проверяет адрес, размер и SHA-256 установщика с GitHub. Установщик не заменяет файлы распакованной portable-копии.
 
@@ -147,26 +149,26 @@ The application license does not cover music, beatmaps, images, trademarks, or e
 
 ## Восстановление коллекции
 
-1. Закрой osu!stable. Открой нужный турнир и выбери **Действия… → Восстановить коллекцию**. Отметь стадии и слот, например NM1. Проверь точное имя старой коллекции. Шаблоны для стадий и слотов настраиваются в разделе osu!stable.
-2. Уже распакованные сложности добавятся по MD5. Если нужного файла нет, программа проверит архивы и зеркала. Пользовательские карты сохранятся. **Скачать только недостающие** пополняет Songs без изменения коллекций.
-3. Проверь итоговые числа. **В коллекции 8, в osu! 4/8** означает, что четыре сложности отсутствуют в сохранённом индексе игры. В выборе песни нажми F5. Если это не помогло, открой **Загрузки → Подробности → Подготовить .osz** и [перетащи копии в игру](https://osu.ppy.sh/wiki/ru/Beatmap/Packs). Подготовка доступна для неизменённых папок из истории PoolDesk. После закрытия игры выбери **Действия… → Проверить весь турнир**.
+1. Закрой osu!stable. Открой нужный турнир и выбери **Ещё… → Восстановить коллекцию**. Отметь стадии и слот, например NM1. Проверь точное имя старой коллекции. Шаблоны для стадий и слотов настраиваются в разделе osu!stable.
+2. Уже распакованные сложности добавятся по MD5. Если нужного файла нет, программа проверит архивы и зеркала. Пользовательские карты сохранятся. **Установить недостающие карты турнира** пополняет Songs без изменения коллекций.
+3. Проверь итоговые числа. **В коллекции 8, в osu! 4/8** означает, что четыре сложности отсутствуют в сохранённом индексе игры. В выборе песни нажми F5 и закрой игру. Открой задание в **Загрузках** и нажми **Проверить импорт**. Если карты всё ещё отсутствуют, нажми **Подготовить .osz** и [перетащи копии в игру](https://osu.ppy.sh/wiki/ru/Beatmap/Packs). Подготовка доступна для неизменённых папок из истории PoolDesk. После закрытия игры повтори проверку импорта в отчёте.
 4. Для сообщения об ошибке сохрани **Отчёт JSON**. В нём есть названия стадий и слотов, ID, MD5 и результат проверки. Просмотри названия перед отправкой. Полный ZIP с настройками хранится у тебя и содержит личные данные.
 
 ![Пример отчёта об импорте на тестовых данных](docs/screenshots/repair-250.png)
 
 ## Коллекции и турнирные пулы
 
-На главной открываются три последних источника osu!Collector, последний изменённый тренировочный проект и последнее задание загрузки. F10 открывает меню, Esc закрывает его. Ctrl+F переводит фокус в поиск на страницах коллекций и турниров.
+На главной одно поле принимает ссылки на турниры и коллекции osu!Collector. При первом запуске видны примеры. Потом их заменят три последних источника. Справа можно продолжить тренировку или открыть последнее задание. Ctrl+L возвращает к полю ссылки. Ctrl+O открывает файл из любого раздела. F10 открывает меню, Esc закрывает его. Ctrl+F ставит курсор в поле поиска на страницах карт, турниров, локальных коллекций и загрузок.
 
-- **Скачать коллекцию** открывает ссылку osu!Collector. В поле уже есть пример Aim Control/Tech/Alt/Read. Нажми **Открыть**, отфильтруй таблицу по тексту, SR, статусу и наличию. Сортировка доступна по звёздам, BPM и длительности. Отметь сложность щелчком в первой колонке или пробелом. **Выбрать видимые** применяет текущий фильтр. Выбор сохраняется при смене фильтра. **Обновить Songs** (в узком окне **Обновить**) перечитывает локальные карты и повторно применяет фильтры без загрузки исходной коллекции. Поиск поддерживает несколько слов и ID карты.
+- В разделе **Скачать карты** вставь ссылку на коллекцию и нажми **Открыть**. Затем отфильтруй таблицу по тексту, SR, статусу и наличию. Сортировка доступна по звёздам, BPM и длительности. Отметь сложность щелчком в первой колонке или пробелом. **Выбрать видимые** или Ctrl+A в таблице отмечает карты по текущему фильтру. Выбор сохраняется при смене фильтра. Чтобы проверить список, включи **Только выбранные**. Полная ссылка на сложность osu! ищет точный ID. **Обновить Songs** (в узком окне **Обновить**) перечитывает локальные карты и повторно применяет фильтры без загрузки исходной коллекции. Поиск поддерживает несколько слов и ID карты.
 - Внизу можно выбрать существующую коллекцию или ввести новое название. Перед записью программа показывает число выбранных сложностей и наборов, состояние локальных копий и назначение. Установка загружает архив набора, извлекает нужные сложности и записывает их точные MD5. **Сохранить .osz** сохраняет архивы в выбранной папке. Счётчики наличия относятся к видимым строкам. Перед подтверждением видна оценка объёма по наборам, для которых источник указал размер. Если данных не хватает, PoolDesk сообщает об этом.
-- **Турнирные пулы** позволяют искать по треку, мапперу, сложности и слоту и ограничить таблицу одной группой, например HD. Ctrl и Shift выделяют несколько строк. Через **Действия…** можно установить выделение или скачать выбранные архивы либо всю стадию. **Стадии и слоты** собирает несколько слотов по выбранным стадиям. Если не отмечен ни один слот, попадут все слоты отмеченных стадий. Включи **По коллекции на слот**, чтобы разделить NM1, HD1 и другие слоты. Проверь имена и количество в предпросмотре. Каждый результат сохраняется отдельно.
-- **Проверить стадию** сверяет всю выбранную стадию с индексом Songs независимо от поиска. В отчёте разделены совпадения MD5, карты без контрольной суммы источника, архивы .osz, другие версии, отсутствующие и неопределённые карты. Можно оставить только проблемные слоты. Проверка не меняет файлы игры и не проверяет аудио или видео.
-- **Скопировать ссылки** копирует видимые карты в порядке таблицы. Если выделена часть строк, можно выбрать между выделением и всей отфильтрованной таблицей. Каждая строка содержит слот, трек, сложность и ссылку для Discord. Нет ID — вместо ссылки будет пометка. Отчёт по стадии также позволяет скопировать текущий список.
+- **Турниры** позволяют искать по треку, мапперу, сложности и слоту и ограничить таблицу одной группой, например HD. Ctrl и Shift выделяют несколько строк. **Установить…** позволяет выбрать выделение, карты по фильтру или всю стадию. Проверь число карт и название коллекции. Для установки только файлов сними флажок **Добавить в коллекцию**. Меню **Ещё…** содержит загрузку .osz и восстановление коллекции. **Стадии и слоты** собирает несколько слотов по выбранным стадиям. Если не отмечен ни один слот, попадут все слоты отмеченных стадий. Включи **По коллекции на слот**, чтобы разделить NM1, HD1 и другие слоты. Проверь имена и количество в предпросмотре. Каждый результат сохраняется отдельно.
+- **Проверить** сверяет всю выбранную стадию с индексом Songs независимо от поиска. В отчёте разделены совпадения MD5, карты без контрольной суммы источника, архивы .osz, другие версии, отсутствующие и неопределённые карты. Можно оставить только проблемные слоты. Проверка не меняет файлы игры и не проверяет аудио или видео.
+- **Копировать ссылки** в узком окне находится в меню **Ещё…**. Команда копирует видимые карты в порядке таблицы. Если выделена часть строк, можно выбрать между выделением и всей отфильтрованной таблицей. Каждая строка содержит слот, трек, сложность и ссылку для Discord. Нет ID — вместо ссылки будет пометка. Отчёт по стадии также позволяет скопировать текущий список.
 - Выбери строку турнира, чтобы увидеть доступные параметры карты — CS, AR, OD, HP, BPM и длительность. **Параметры карты** открывают подробности расчёта звёзд. Числа без модов и расчёт для слота подписаны отдельно.
-- **Файл…** открывает локальный JSON или CSV и экспортирует доступные сложности в JSON. Можно перетащить файл на страницу. CSV в UTF-8 принимает обязательные заголовки `beatmapId,beatmapsetId,title,difficulty` и дополнительные `stage,slot,stars,bpm,length,creator,status,checksum,downloadBytes`. Десятичный разделитель — точка. JSON собственного формата хранит версию схемы. Страница турниров также читает сохранённый ответ osu!Collector с полем `rounds`.
+- **Файл…** открывает локальный JSON или CSV и экспортирует доступные сложности в JSON. Если перетащить файл на главную или открыть через Ctrl+O, тип определится автоматически. В CSV колонки `stage` или `slot` указывают на турнир. Без них откроется коллекция. CSV в UTF-8 принимает обязательные заголовки `beatmapId,beatmapsetId,title,difficulty` и дополнительные `stage,slot,stars,bpm,length,creator,status,checksum,downloadBytes,cs,ar,od,hp,mode`. Десятичный разделитель — точка. JSON собственного формата хранит версию схемы. Страница турниров также читает сохранённый ответ osu!Collector с полем `rounds`.
 
-![Турнирный экран с выбранной картой и панелью параметров. Демонстрационные данные](docs/screenshots/tournament-250.png)
+![Турнирный экран с выбранной картой и панелью параметров. Демонстрационные данные](docs/screenshots/tournament-260.png)
 
 ![Проверка файлов стадии на демонстрационных данных](docs/screenshots/stage-check.png)
 
@@ -176,7 +178,7 @@ The application license does not cover music, beatmaps, images, trademarks, or e
 
 ## Smart Sync
 
-1. Установи стадию с уникальным названием или выбери **Действия… → Установить весь турнир в одну коллекцию**. После успешной установки PoolDesk сохранит состав. Старые установки 2.3, отдельные слоты и произвольные выделения такого снимка не создают.
+1. Установи стадию с уникальным названием или выбери **Ещё… → Установить весь турнир в одну коллекцию**. После успешной установки PoolDesk сохранит состав. Старые установки 2.3, отдельные слоты и произвольные выделения такого снимка не создают.
 2. Повторно открой тот же турнир osu!Collector либо файл по прежнему пути. Нажми **Smart Sync**. В предпросмотре видны стадии, слоты, Beatmap ID, Beatmapset ID и MD5. Изменение названия стадии или слота показывается как удаление и добавление. Без MD5 можно проверить только ID.
 3. Подтверди установку изменений. PoolDesk проверит только добавленные, заменённые и изменившиеся сложности, сначала в Songs и локальных архивах. При ошибке загрузки Smart Sync сохранит прежнюю коллекцию. Для повторного сравнения открой источник снова.
 
@@ -198,9 +200,11 @@ The application license does not cover music, beatmaps, images, trademarks, or e
 
 Страница **Загрузки** показывает прогресс, скорость и оставшееся время, если известен объём. Повторная установка перечитывает Songs. Архив в Songs не считается установленной картой. Если проверка проходит, PoolDesk распакует подходящий архив без повторного скачивания. Исходный файл сохраняется. При наличии MD5 источника подмена другой версией исключена. Отмена после извлечения может оставить готовые папки. **Подробности** показывает число таких папок, ошибки и состояние записи коллекции.
 
-**История и откат** удаляет записи этой установки. Удаление принадлежащих программе неизменённых папок включается отдельно. Изменённую после установки коллекцию нужно проверить вручную. При аварийном завершении в каталоге `.pooldesk-staging` могут остаться временные файлы. Они исключены из индекса. Сохраняй резервные копии, если коллекции также редактируются другими программами.
+В **Загрузках** можно найти задание по названию, стадии или коллекции. Фильтр **Требуют внимания** оставляет задания, где нужен импорт, повтор или разбор ошибки. **История и откат** удаляет записи этой установки. Удаление принадлежащих программе неизменённых папок включается отдельно. Изменённую после установки коллекцию нужно проверить вручную. При аварийном завершении в каталоге `.pooldesk-staging` могут остаться временные файлы. Они исключены из индекса. Сохраняй резервные копии, если коллекции также редактируются другими программами.
 
 ## Solo и Team
+
+В разделе **Тренировки** выбери ручную попытку и нажми Enter или **Исправить**. Удаление потребует подтверждения. Результаты из scores.db и osu! API доступны только для чтения. В узком окне дополнительные команды собраны в **Ещё…**.
 
 Открой **Тренировки → Таблица**. Выбери систему подсчёта и моды. Двойной щелчок по ячейке открывает ввод попытки для конкретного игрока и слота. Доступны лучший счёт, медианы счёта, точности и промахов, число попыток и график. Звезда отмечает лучший показатель в строке. Рекомендация состава учитывает медиану счёта и размер команды. В скобках указано количество попыток. Сумма появляется только для полного состава. Для FM и нестандартных слотов выбери точные моды. Текущий показатель можно выгрузить в CSV.
 

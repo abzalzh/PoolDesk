@@ -8,6 +8,12 @@ using Microsoft.Win32;
 
 static class OsuLocator {
     internal static bool Valid(string folder) { return !string.IsNullOrWhiteSpace(folder) && File.Exists(Path.Combine(folder,"osu!.exe")); }
+    internal static string ConfiguredOrUnique(string saved)
+    {
+        if (Valid(saved)) return saved;
+        var candidates = Find(saved);
+        return candidates.Count == 1 ? candidates[0] : null;
+    }
     internal static List<string> Find(string saved) {
         var candidates=new List<string>{saved,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"osu!")};
         foreach(var process in Process.GetProcessesByName("osu!")) using(process) {

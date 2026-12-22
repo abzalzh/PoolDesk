@@ -11,6 +11,9 @@ using PracticeFocus = TrainingProject.Focus;
 internal sealed class TrainingPage : UserControl
 {
     readonly Func<Pool> currentPool;
+    readonly Action updateActions;
+    List<Attempt> results = new();
+    Dictionary<string, string> names = new();
     readonly OsuScores api = new();
     readonly System.Threading.CancellationTokenSource lifetime = new();
     internal bool Working { get; private set; }
@@ -24,7 +27,7 @@ internal sealed class TrainingPage : UserControl
     internal TrainingPage(Func<Pool> currentPool)
     {
         this.currentPool = currentPool; Dock = DockStyle.Fill; Disposed += (s, e) => { if (!lifetime.IsCancellationRequested) { lifetime.Cancel(); lifetime.Dispose(); api.Dispose(); } };
-        var page = Page(); Controls.Add(page); Add(page, DeskUI.Text(T("Тренировки", "Training sheets"), Design.Heading));
+        var page = Page(); Controls.Add(page);
         projects.Width = 195; slots.Width = 330;
         page.AutoScroll = true; grid.MinimumSize = new Size(0, 132);
         EmptyState(grid, DeskIcon.Practice, () => project == null
@@ -42,11 +45,109 @@ internal sealed class TrainingPage : UserControl
             evidence.MaximumSize = new Size(width, Height < LogicalToDeviceUnits(420) ? evidence.Font.Height + 4 : 0);
         };
         grid.Columns[7].MinimumWidth = 135;
-        Add(page, Row(projects, Button(T("Новый проект", "New project"), New), Button(T("Импорт пула", "Import pool"), () => _ = GuardAsync(this, ImportPool)), Button(T("Файл проекта…", "Project file…"), Files)));
-        Add(page, Row(mode, slots, players, Button(T("Команда…", "Roster…"), Roster), Button(T("Таблица", "Team sheet"), Sheet), Button("osu! API…", () => _ = GuardAsync(this, Sync)), Button("scores.db…", () => _ = GuardAsync(this, ImportLocal))));
-        Add(page, notes); Add(page, grid, true); Add(page, evidence);
-        Add(page, Row(Button(T("Записать попытку", "Record attempt"), Record, true), Button(T("План карты", "Map plan"), Plan), Button(T("План тренировок", "Practice planner"), Planner), Button(T("История версий", "Pool history"), () => { if (project != null) DarkForm.ShowMessage(FindForm(), string.Join("\n", project.Changes.AsEnumerable().Reverse())); })));
-        FitGridPage(page, grid, true);
+        projects.AccessibleName = T("Проект", "Project");
+        slots.AccessibleName = T("Стадия и карта", "Stage and map");
+        players.AccessibleName = T("Игрок", "Player");
+        mode.AccessibleName = T("Режим тренировки", "Practice mode");
+        mode.Width = 94;
+        var create = Button(T("Новый проект", "New project"), New);
+        var import = Button(T("Импорт пула", "Import pool"), () => _ = GuardAsync(this, ImportPool));
+        var projectFile = Button(T("Файл проекта…", "Project file…"), Files);
+        var team = Button(T("Команда…", "Roster…"), Roster);
+        var sheet = Button(T("Таблица", "Team sheet"), Sheet);
+        var online = Button("osu! API…", () => _ = GuardAsync(this, Sync));
+        var local = Button("scores.db…", () => _ = GuardAsync(this, ImportLocal));
+        var record = Button(T("Записать попытку", "Record attempt"), Record, true);
+        var mapPlan = Button(T("План карты", "Map plan"), Plan);
+        var planner = Button(T("План тренировок", "Practice planner"), Planner);
+        var history = Button(T("История версий", "Pool history"), () => {
+            if (project != null) DarkForm.ShowMessage(FindForm(), string.Join("\n", project.Changes.AsEnumerable().Reverse()));
+        });
+        var stats = Button(T("Статистика", "Statistics"), () => AllEvidence(this, EventArgs.Empty));
+        var edit = Button(T("Исправить", "Edit attempt"), EditSelected);
+        var tools = Button(T("Ещё…", "More…"), () => {
+            var items = new List<(string Label, Action Run)> {
+                (create.Text, New), (projectFile.Text, Files), (team.Text, Roster)
+            };
+            if (project.Changes.Count > 0) items.Add((history.Text, () => DarkForm.ShowMessage(FindForm(), string.Join("\n", project.Changes.AsEnumerable().Reverse()))));
+            if (slot != null)
+            {
+                items.Add((sheet.Text, Sheet));
+                items.Add((local.Text, () => _ = GuardAsync(this, ImportLocal)));
+                if (!slot.Archived && player != null) items.Add((online.Text, () => _ = GuardAsync(this, Sync)));
+                items.Add((planner.Text, Planner));
+                if (results.Count > 0) items.Add((stats.Text, () => AllEvidence(this, EventArgs.Empty)));
+            }
+            int index = Choice.Pick(FindForm(), project.Name, items.Select(x => x.Label).ToArray());
+            if (index >= 0) items[index].Run();
+        });
+        var actions = Row(record, edit, mapPlan, planner, stats);
+        Add(page, Row(projects, create, import, projectFile, history, tools));
+        var options = Row(mode, slots, players, team, sheet, online, local);
+        Add(page, options);
+        Add(page, notes);
+        Add(page, grid, true);
+        Add(page, evidence);
+        Add(page, actions);
+        grid.MultiSelect = false;
+        grid.VirtualMode = true;
+        grid.CellValueNeeded += (_, e) =>
+        {
+            if (e.RowIndex < 0 || e.RowIndex >= results.Count) return;
+            var attempt = results[e.RowIndex];
+            e.Value = e.ColumnIndex switch {
+                0 => names[attempt.PlayerId],
+                1 => attempt.Score.ToString("N0"),
+                2 => attempt.Accuracy.ToString("0.00") + "%",
+                3 => attempt.Combo,
+                4 => attempt.Misses,
+                5 => attempt.Mods,
+                6 => attempt.Scoring,
+                _ => attempt.Time.LocalDateTime.ToString("g") + " · " + (attempt.Origin == "Manual" ? T("Вручную", "Manual") : attempt.Origin)
+            };
+        };
+        grid.CellToolTipTextNeeded += (_, e) => {
+            if (e.RowIndex < 0 || e.RowIndex >= results.Count) return;
+            var attempt = results[e.RowIndex];
+            e.ToolTipText = attempt.Scoring + " · " + attempt.Time.LocalDateTime.ToString("g") + " · " +
+                (attempt.Origin == "Manual" ? T("Вручную", "Manual") : attempt.Origin) +
+                (string.IsNullOrEmpty(attempt.Note) ? "" : "\n" + attempt.Note);
+        };
+        grid.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) Guard(this, EditSelected); };
+        grid.KeyDown += (_, e) => {
+            if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Guard(this, EditSelected); }
+        };
+        grid.CurrentCellChanged += (_, _) => edit.Enabled = SelectedAttempt?.Origin == "Manual";
+        updateActions = () => {
+            bool hasProject = project != null;
+            bool hasSlot = hasProject && slot != null;
+            bool active = hasSlot && !slot.Archived;
+            bool compact = ClientSize.Width < LogicalToDeviceUnits(875);
+            tools.Visible = hasProject && compact;
+            create.Visible = projectFile.Visible = !hasProject || !compact;
+            projectFile.Text = hasProject ? T("Файл проекта…", "Project file…") : T("Импорт проекта…", "Import project…");
+            team.Visible = !compact;
+            projects.Visible = hasProject;
+            options.Visible = hasSlot || hasProject && !compact;
+            history.Visible = !compact && hasProject && project.Changes.Count > 0;
+            slots.Visible = players.Visible = mode.Visible = hasSlot;
+            sheet.Visible = online.Visible = local.Visible = hasSlot && !compact;
+            planner.Visible = !compact;
+            slots.Width = LogicalToDeviceUnits(compact ? 238 : ClientSize.Width < LogicalToDeviceUnits(1050) ? 210 : ClientSize.Width < LogicalToDeviceUnits(1140) ? 260 : 330);
+            grid.Columns[7].Visible = grid.Columns[6].Visible = !compact;
+            grid.Columns[0].Visible = !compact || mode.SelectedIndex == 1;
+            online.Enabled = record.Enabled = active && player != null;
+            actions.Visible = grid.ColumnHeadersVisible = hasSlot;
+            notes.Visible = hasSlot || !string.IsNullOrEmpty(notes.Text);
+            evidence.Visible = results.Count > 0;
+            stats.Visible = results.Count > 0 && !compact;
+            edit.Visible = results.Any(a => a.Origin == "Manual");
+            edit.Enabled = SelectedAttempt?.Origin == "Manual";
+            ThemeManager.Mark(create, hasProject ? Tone.Surface : Tone.Accent);
+            ThemeManager.Apply(create);
+        };
+        Resize += (_, _) => updateActions();
+        FitGridPage(page, grid);
         int[] widths = { 92, 90, 115, 92, 110, 82, 150, 245 };
         for (int i = 0; i < widths.Length; i++) grid.Columns[i].MinimumWidth = widths[i];
         projects.SelectedIndexChanged += (s, e) => Bind();
@@ -56,6 +157,7 @@ internal sealed class TrainingPage : UserControl
                 try { projects.Items.Add(TrainingProject.Read(file)); } catch (Exception ex) { CrashLog.Write(ex); notes.Text = T("Не удалось открыть проект: ", "Could not load project: ") + Path.GetFileName(file); }
             }
         if (projects.Items.Count > 0) projects.SelectedIndex = 0;
+        else updateActions();
     }
     void SaveProject(TrainingProject p)
     {
@@ -69,6 +171,7 @@ internal sealed class TrainingPage : UserControl
     }
     internal void AddChart(string stage, Chart map)
     {
+        if (Working) throw new InvalidOperationException(T("Дождись завершения импорта.", "Wait for the import to finish."));
         if (projects.Items.Count == 0) New();
         if (projects.Items.Count == 0) return;
         int i = Choice.Pick(FindForm(), T("Добавить в проект", "Add to project"), projects.Items.Cast<object>().Select(p => p.ToString()).ToArray(), projects.SelectedIndex);
@@ -82,7 +185,7 @@ internal sealed class TrainingPage : UserControl
     internal void SelectProject(string id)
     {
         var selected = projects.Items.Cast<TrainingProject>().FirstOrDefault(p => p.Id == id);
-        if (selected != null) projects.SelectedItem = selected;
+        if (!Working && selected != null) projects.SelectedItem = selected;
     }
     void New() { string name = Ask(this, T("Название проекта", "Project name")); if (name != null) AddProject(TrainingProject.Create(name)); }
     void Bind()
@@ -95,21 +198,30 @@ internal sealed class TrainingPage : UserControl
     }
     async Task ImportPool()
     {
+        if (Working) return;
+        Working = true;
+        Enabled = false;
+        try { await LoadPracticePool(); }
+        finally { Working = false; if (!IsDisposed) Enabled = true; }
+    }
+    async Task LoadPracticePool()
+    {
         var p = project; if (p == null) { New(); p = project; if (p == null) return; }
         var open = currentPool();
         var choices = new List<string> { T("По ссылке osu!Collector", "osu!Collector URL"), T("Из файла JSON / CSV", "From JSON / CSV") }; if (open != null) choices.Insert(0, T("Открытый турнирный пул", "Current tournament pool"));
         int n = Choice.Pick(FindForm(), T("Источник маппула", "Pool source"), choices.ToArray()); if (n < 0) return;
         Pool pool;
         if (open != null && n == 0) pool = open;
-        else if (n == choices.Count - 1) { string file = PickFile(this, PoolFiles.Filter, false); if (file == null) return; pool = await Task.Run(() => PoolFiles.Read(file)); }
-        else { string url = Ask(this, T("Ссылка на маппул osu!Collector", "osu!Collector mappool URL"), p.Source); if (url == null) return; pool = await Pool.Load(url); }
+        else if (n == choices.Count - 1) { string file = PickFile(this, PoolFiles.Filter, false); if (file == null) return; pool = await Task.Run(() => PoolFiles.Read(file, null), lifetime.Token); }
+        else { string url = Ask(this, T("Ссылка на маппул osu!Collector", "osu!Collector mappool URL"), p.Source); if (url == null) return; pool = await Pool.Load(url, lifetime.Token); }
+        if (IsDisposed || p != project) return;
         if (p.Slots.Count > 0 && !Confirm(this, T("Обновить состав пула? Прежние попытки сохраняются.", "Update pool membership? Prior attempts are retained."))) return;
         if (IsDisposed || p != project) return;
         p.ImportPool(pool); SaveProject(p); Bind();
     }
     void Files()
     {
-        int i = Choice.Pick(FindForm(), T("Файл проекта", "Project file"), new[] { T("Импортировать копию", "Import a copy"), T("Экспортировать проект", "Export project"), T("Пороги статистики", "Consistency thresholds"), T("Перечитать с диска", "Reload from disk") });
+        int i = project == null ? 0 : Choice.Pick(FindForm(), T("Файл проекта", "Project file"), new[] { T("Импортировать копию", "Import a copy"), T("Экспортировать проект", "Export project"), T("Пороги статистики", "Consistency thresholds"), T("Перечитать с диска", "Reload from disk") });
         if (i == 0) { string file = PickFile(this, "PoolDesk (*.json)|*.json", false); if (file == null) return; var p = TrainingProject.Read(file); p.Id = Guid.NewGuid().ToString("N"); AddProject(p); }
         if (i == 1 && project != null) { string file = PickFile(this, "PoolDesk (*.json)|*.json", true, "training.json"); if (file != null) { project.WriteTo(file, false); } }
         if (i == 3 && project != null && Confirm(this, T("Открыть сохранённую версию и отбросить несохранённые правки в этом окне?", "Reload the saved version and discard unsaved edits in this window?")))
@@ -306,6 +418,7 @@ internal sealed class TrainingPage : UserControl
     {
         var p = project; var pick = slot; var member = player;
         if (p == null || pick == null || member == null) throw new IOException(T("Выбери проект, карту и игрока.", "Select a project, difficulty and player."));
+        Working = true;
         Enabled = false;
         try
         {
@@ -325,7 +438,7 @@ internal sealed class TrainingPage : UserControl
             if (IsDisposed) return;
             p.Attempts.AddRange(fresh); SaveProject(p); Display();
         }
-        finally { if (!IsDisposed) Enabled = true; }
+        finally { Working = false; if (!IsDisposed) Enabled = true; }
     }
     void Sheet()
     {
@@ -334,42 +447,77 @@ internal sealed class TrainingPage : UserControl
         using var table = new TeamSheet(project, RecordFor);
         table.ShowDialog(FindForm());
     }
+    Attempt SelectedAttempt => grid.CurrentCell is { RowIndex: >= 0 } cell && cell.RowIndex < results.Count ? results[cell.RowIndex] : null;
+    void EditSelected()
+    {
+        if (SelectedAttempt is not { Origin: "Manual" } current) return;
+        var member = project.Players.Single(p => p.Id == current.PlayerId);
+        AttemptEditor(this, slot, member, current.Scoring, current.Mods, current);
+    }
     void Record() => RecordFor(this, slot, player, "Stable ScoreV2", null);
     void RecordFor(Control owner, PracticeSlot slot, TeamMember player, string scoring, string suggestedMods)
+        => AttemptEditor(owner, slot, player, scoring, suggestedMods, null);
+    void AttemptEditor(Control owner, PracticeSlot slot, TeamMember player, string scoring, string suggestedMods, Attempt current)
     {
-        if (project == null || slot == null || player == null) return;
+        if (project == null || slot == null || player == null || current == null && slot.Archived) return;
         using var editor = new EntryForm(player.Name + " · " + slot.Slot);
-        var score = editor.Number(T("Счёт", "Score"), 0, 2000000000); var accuracy = editor.Number(T("Точность, %", "Accuracy %"), 2, 100, 100);
-        var combo = editor.Number(T("Комбо", "Combo"), 0, 100000); var misses = editor.Number(T("Промахи", "Miss"), 0, 100000);
+        var score = editor.Number(T("Счёт", "Score"), 0, long.MaxValue, current?.Score ?? 0);
+        var accuracy = editor.Number(T("Точность, %", "Accuracy %"), 2, 100, current?.Accuracy ?? 100m);
+        var combo = editor.Number(T("Комбо", "Combo"), 0, int.MaxValue, current?.Combo ?? 0);
+        var misses = editor.Number(T("Промахи", "Miss"), 0, int.MaxValue, current?.Misses ?? 0);
         var profile = editor.Select(T("Система подсчёта", "Scoring system"), TrainingProject.Profiles, scoring);
         var mods = editor.Field(T("Моды", "Mods"), suggestedMods ?? Ratings.ModsForSlot(slot.Slot) ?? "NM");
-        var time = editor.Date(T("Дата тренировки", "Practice time")); var note = editor.Field(T("Заметка", "Notes"), "");
-        if (!editor.Accept(owner)) return;
-        string modText = mods.Text.Trim().ToUpperInvariant(); if (modText == "") throw new IOException(T("Укажи моды или введи NM для игры без модов.", "Enter the mods or use NM for no mods."));
-        project.Attempts.Add(new Attempt
+        var time = editor.Date(T("Дата тренировки", "Practice time"));
+        if (current != null && current.Time.LocalDateTime >= time.MinDate && current.Time.LocalDateTime <= time.MaxDate)
+            time.Value = current.Time.LocalDateTime;
+        var initialTime = time.Value;
+        var note = editor.Field(T("Заметка", "Notes"), current?.Note ?? "");
+        if (current != null) editor.AllowRemoval(() => Confirm(editor, T("Удалить эту попытку?", "Delete this attempt?") +
+            $"\n{player.Name} · {slot.Title}\n{current.Time.LocalDateTime:g} · {current.Score:N0}"));
+        if (!editor.Accept(owner))
         {
-            PlayerId = player.Id,
-            SlotId = slot.Id,
-            Ruleset = slot.Ruleset,
-            Scoring = profile.Text,
-            Mods = modText,
-            Score = (long)score.Value,
-            Accuracy = accuracy.Value,
-            Combo = (int)combo.Value,
-            Misses = (int)misses.Value,
-            Note = note.Text,
-            Time = new DateTimeOffset(time.Value)
-        });
-        SaveProject(project); Display();
+            if (current != null && editor.DialogResult == DialogResult.Abort)
+            {
+                project.Attempts.Remove(current);
+                SaveProject(project);
+                Display();
+            }
+            return;
+        }
+        string modText = mods.Text.Trim().ToUpperInvariant();
+        if (modText == "") throw new IOException(T("Укажи моды или введи NM для игры без модов.", "Enter the mods or use NM for no mods."));
+        var result = current ?? new Attempt { PlayerId = player.Id, SlotId = slot.Id, Ruleset = slot.Ruleset };
+        result.Scoring = profile.Text;
+        result.Mods = modText;
+        result.Score = (long)score.Value;
+        result.Accuracy = accuracy.Value;
+        result.Combo = (int)combo.Value;
+        result.Misses = (int)misses.Value;
+        result.Note = note.Text;
+        if (current == null || time.Value != initialTime) result.Time = new DateTimeOffset(time.Value);
+        if (current == null) project.Attempts.Add(result);
+        SaveProject(project);
+        Display();
+        int index = results.IndexOf(result);
+        if (index >= 0) grid.CurrentCell = grid[1, index];
     }
     void Display()
     {
-        grid.Rows.Clear(); grid.Invalidate(); evidence.Text = ""; evidence.Tag = null; notes.Text = ""; if (slot == null || project == null) return;
-        var results = project.Attempts.Where(a => a.SlotId == slot.Id && (mode.SelectedIndex == 1 || a.PlayerId == player?.Id)).OrderByDescending(a => a.Time).ToList();
-        string NameOf(string id) => project.Players.First(p => p.Id == id).Name;
+        evidence.Text = "";
+        evidence.Tag = null;
+        notes.Text = "";
+        results = slot == null || project == null ? new() : project.Attempts
+            .Where(a => a.SlotId == slot.Id && (mode.SelectedIndex == 1 || a.PlayerId == player?.Id))
+            .OrderByDescending(a => a.Time).ToList();
+        names = project?.Players.ToDictionary(p => p.Id, p => p.Name) ?? new();
+        SetRows(grid, results.Count);
+        if (results.Count > 0) grid.CurrentCell = grid[1, 0];
+        updateActions();
+        if (slot == null || project == null) return;
+        string NameOf(string id) => names[id];
         notes.Text = (project.Unsaved ? T("Не сохранено · ", "Unsaved · ") : "") + slot.Difficulty + "  ·  " + slot.Ruleset + "  ·  " + string.Join(" · ", new[] { ReviewLabel(project.ReviewState), slot.PriorityLabel, slot.PickBan, slot.Lineup, slot.Note, player?.Availability, player?.Readiness, string.Join(", ", project.Players.Where(p => slot.LineupIds.Contains(p.Id)).Select(p => p.Name)) }.Where(s => !string.IsNullOrWhiteSpace(s) && s != "—"));
-        foreach (var a in results) { var i = grid.Rows.Add(NameOf(a.PlayerId), a.Score, a.Accuracy.ToString("0.00") + "%", a.Combo, a.Misses, a.Mods, a.Scoring, a.Time.LocalDateTime.ToString("g") + " · " + (a.Origin == "Manual" ? T("Вручную", "Manual") : a.Origin)); grid.Rows[i].Cells[0].ToolTipText = a.Note; }
-        var summaries = results.GroupBy(a => (a.PlayerId, a.Scoring, a.Mods, a.Ruleset)).Select(group =>
+        var groups = results.GroupBy(a => (a.PlayerId, a.Scoring, a.Mods, a.Ruleset)).ToList();
+        var summaries = groups.Select(group =>
         {
             var scores = group.Select(a => (decimal)a.Score).ToArray(); decimal med = TrainingProject.Median(scores), mad = TrainingProject.Median(scores.Select(x => Math.Abs(x - med)));
             var ordered = group.OrderBy(a => a.Time).ToList();
@@ -380,9 +528,16 @@ internal sealed class TrainingPage : UserControl
             int tail = (int)Math.Ceiling(misses.Length * 0.9m) - 1;
             return $"{NameOf(group.Key.PlayerId)} · {group.Key.Scoring} · {group.Key.Mods} · {group.Key.Ruleset}   n={scores.Length}   {T("Медиана", "Median")} {med:N0}   {T("Лучший", "Best")} {scores.Max():N0}   MAD {mad:N0}   Acc {typicalAcc:0.00}%   ΔAcc {trend}   {T("Промахи", "Misses")} ({T("медиана", "median")} / P90) {TrainingProject.Median(misses)} / {misses[tail]}   {project.Consistency(scores.Length, spread)}";
         }).ToList();
-        evidence.Text = summaries.Count == 0 ? "" : string.Join("\n", summaries.Take(3));
-        evidence.MaximumSize = new Size(Math.Max(320, ClientSize.Width - 56), Height < LogicalToDeviceUnits(420) ? evidence.Font.Height + 4 : 0);
-        if (summaries.Count > 3) { evidence.Text += "\n" + T("Все группы — двойной щелчок", "Double-click for all groups"); }
+        if (groups.Count == 1)
+        {
+            var group = groups[0];
+            evidence.Text = group.Key.Scoring + " · " + group.Key.Mods + "     " +
+                T("Попыток ", "Attempts ") + group.Count() + "     " +
+                T("Лучший ", "Best ") + group.Max(a => a.Score).ToString("N0") + "     " +
+                T("Медиана ", "Median ") + TrainingProject.Median(group.Select(a => (decimal)a.Score)).ToString("N0");
+        }
+        else if (groups.Count > 1)
+            evidence.Text = T("Попыток ", "Attempts ") + results.Count + T("   ·   Групп для сравнения ", "   ·   Comparable groups ") + groups.Count;
         evidence.Tag = string.Join("\n", summaries);
         evidence.DoubleClick -= AllEvidence; evidence.DoubleClick += AllEvidence;
     }
@@ -391,10 +546,24 @@ internal sealed class TrainingPage : UserControl
 internal sealed class EntryForm : DarkForm
 {
     readonly TableLayoutPanel fields = new() { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Padding = new Padding(16) };
-    internal EntryForm(string title) { Text = title; Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi; StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(540, 430); Body.AutoScroll = true; Body.Controls.Add(fields); fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40)); fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60)); }
+    internal EntryForm(string title)
+    {
+        Text = title;
+        Font = new Font(Design.Face, Design.Body);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        StartPosition = FormStartPosition.CenterParent;
+        ClientSize = new Size(550, 492);
+        MinimumSize = new Size(420, 300);
+        MinimizeBox = false;
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        scroll.Controls.Add(fields);
+        Body.Controls.Add(scroll);
+        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
+        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
+    }
     TControl AddField<TControl>(string label, TControl c) where TControl : Control
     {
-        int i = fields.RowStyles.Count; fields.RowCount = i + 1; fields.RowStyles.Add(new RowStyle(SizeType.AutoSize)); fields.Controls.Add(DeskUI.Text(label), 0, i); c.Dock = DockStyle.Fill; fields.Controls.Add(c, 1, i); c.AccessibleName = label; return c;
+        int i = fields.RowStyles.Count; fields.RowCount = i + 1; fields.RowStyles.Add(new RowStyle(SizeType.AutoSize)); fields.Controls.Add(DeskUI.Text(label), 0, i); c.Dock = DockStyle.Fill; fields.Controls.Add(c, 1, i); if (label.Length > 0) c.AccessibleName = label; return c;
     }
     internal TextBox Field(string label, string value) => AddField(label, new TextBox { Text = value, MaxLength = 1024 });
     internal ComboBox Select(string label, string[] choices, string value) { var c = DeskUI.Combo(choices); if (choices.Contains(value)) c.SelectedItem = value; return AddField(label, c); }
@@ -404,9 +573,27 @@ internal sealed class EntryForm : DarkForm
         var list = new CheckedListBox { Height = 145, CheckOnClick = true }; foreach (var p in roster) list.Items.Add(p, selected.Contains(p.Id)); return AddField(label, list);
     }
     internal DateTimePicker Date(string label) => AddField(label, new DateTimePicker { Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd HH:mm", Value = DateTime.Now });
+    internal void AllowRemoval(Func<bool> confirm)
+    {
+        AddField("", Button(T("Удалить попытку…", "Delete attempt…"), () => {
+            if (confirm()) DialogResult = DialogResult.Abort;
+        }));
+    }
     internal bool Accept(Control owner)
     {
-        var ok = DeskUI.Button(T("Сохранить", "Save"), () => DialogResult = DialogResult.OK, true); var cancel = DeskUI.Button(T("Отмена", "Cancel"), () => DialogResult = DialogResult.Cancel);
-        AddField("", Row(ok, cancel)); AcceptButton = ok; CancelButton = cancel; ThemeManager.Apply(this); return ShowDialog(owner.FindForm()) == DialogResult.OK;
+        var ok = Button(T("Сохранить", "Save"), () => DialogResult = DialogResult.OK, true);
+        var cancel = Button(T("Отмена", "Cancel"), () => DialogResult = DialogResult.Cancel);
+        var actions = Row(cancel, ok);
+        actions.Dock = DockStyle.Bottom;
+        actions.FlowDirection = FlowDirection.RightToLeft;
+        actions.Padding = new Padding(8, 6, 8, 10);
+        Body.Controls.Add(actions);
+        AcceptButton = ok;
+        CancelButton = cancel;
+        ThemeManager.Apply(this);
+        var parent = owner.FindForm();
+        var area = Screen.FromControl(parent ?? owner).WorkingArea;
+        Height = Math.Min(Height, area.Height);
+        return ShowDialog(parent) == DialogResult.OK;
     }
 }

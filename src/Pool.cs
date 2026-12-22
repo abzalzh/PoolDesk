@@ -40,15 +40,43 @@ class Chart {
         foreach (var term in terms)
         {
             const StringComparison match = StringComparison.OrdinalIgnoreCase;
+            if (term.StartsWith("id:", match) && int.TryParse(term.AsSpan(3), out int exact))
+            {
+                if (Id <= 0 || Id != exact) return false;
+                continue;
+            }
             if (Slot?.Contains(term, match) == true || Song?.Contains(term, match) == true ||
                 Creator?.Contains(term, match) == true || Difficulty?.Contains(term, match) == true) continue;
-            if (term.Length > 0 && char.IsAsciiDigit(term[0]) && Id.TryFormat(number, out int size) && number[..size].Contains(term.AsSpan(), match)) continue;
+            if (term.Length > 0 && char.IsAsciiDigit(term[0]) && Id > 0 && Id.TryFormat(number, out int size) && number[..size].Contains(term.AsSpan(), match)) continue;
             return false;
         }
         return true;
     }
+    // Parse full osu! links once per search, before filtering large collections.
+    internal static string[] SearchTerms(string query)
+    {
+        var terms = query.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < terms.Length; i++)
+            if (terms[i].StartsWith("https://osu.ppy.sh/", StringComparison.OrdinalIgnoreCase) && BeatmapLinkId(terms[i]) is > 0 and var id)
+                terms[i] = "id:" + id;
+        return terms;
+    }
+    static int BeatmapLinkId(string term)
+    {
+        if (!Uri.TryCreate(term, UriKind.Absolute, out var uri)) return 0;
+        string value = uri.AbsolutePath.StartsWith("/beatmaps/", StringComparison.OrdinalIgnoreCase) || uri.AbsolutePath.StartsWith("/b/", StringComparison.OrdinalIgnoreCase)
+            ? uri.AbsolutePath.TrimEnd('/').Split('/').Last()
+            : uri.AbsolutePath.StartsWith("/beatmapsets/", StringComparison.OrdinalIgnoreCase) ? uri.Fragment.Split('/').Last() : "";
+        return int.TryParse(value, out int id) ? id : 0;
+    }
     public bool Available { get { return Id > 0 && Set > 0 && !String.IsNullOrWhiteSpace(Difficulty); } }
     public string Url { get { return Id > 0 ? "https://osu.ppy.sh/beatmaps/" + Id : L.T("Источник не передал ID карты — ссылка неизвестна."); } }
+    internal static string Duration(double? value)
+    {
+        if (value is not (>= 0 and <= int.MaxValue)) return "—";
+        int seconds = (int)value.Value;
+        return $"{seconds / 60}:{seconds % 60:00}";
+    }
     public static string Display(double? value) { return value.HasValue ? value.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "—"; }
     public string StarText { get { return ModStars.HasValue ? FormatStars(ModStars) + " " + ModCode + (FreeMods ? "*" : "") : RatingLoading ? L.T("Расчёт…") : "—"; } }
 }
@@ -74,6 +102,7 @@ class Pool {
     };
     static readonly HttpClient http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
     public string Description = "", Author = "";
+    internal const string ExampleTournament = "https://osucollector.com/tournaments/73";
     internal const string ExampleCollection = "https://osucollector.com/collections/2213";
 
     static string Field(JsonElement obj, string key) =>
@@ -106,6 +135,7 @@ class Pool {
             }
             pool.Stages.Add(stage);
         }
+        if (!pool.Stages.Any(stage => stage.Maps.Count > 0)) throw new InvalidDataException(L.T("В пуле пока нет карт."));
         return pool;
     }
     static Chart Parse(JsonElement map, string slot, Dictionary<int,JsonElement> sets) {

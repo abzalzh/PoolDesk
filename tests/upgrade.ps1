@@ -35,7 +35,7 @@ $files = @(Get-ChildItem $profileDir -Recurse -File) + @(Get-Item "$game/collect
 $before = $files | Get-FileHash
 function Test-PoolDeskWindow([string]$app, [string]$version, [string]$kind) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $proc = Start-Process $app -PassThru
+    $proc = Start-Process $app -WindowStyle Hidden -PassThru
     $until = [DateTime]::UtcNow.AddSeconds(60)
     do {
         Start-Sleep -Milliseconds 50
@@ -58,3 +58,16 @@ Test-PoolDeskWindow $installed $env:RELEASE_VERSION 'installed'
 Test-PoolDeskWindow "$portable/PoolDesk.exe" $env:RELEASE_VERSION 'zip'
 foreach ($item in $before) { if ($item.Hash -ne (Get-FileHash -LiteralPath $item.Path).Hash) { throw "Upgrade changed $($item.Path)" } }
 Write-Output "Verified 2.3.0 upgrade, ZIP and Setup launch, and profile and collection bytes."
+
+# Exercise the immediately preceding public release with the same saved projects and collection.
+$previous = Join-Path $env:RUNNER_TEMP 'PoolDesk-2.5.0-Setup.exe'
+gh release download v2.5.0 --pattern 'PoolDesk-2.5.0-Setup.exe' --dir $env:RUNNER_TEMP
+if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $previous).Hash -ne 'B02D32E1F9A7C6F068919F206984B03B345DFAC92226103BD708661F1786775B') { throw '2.5.0 setup verification failed' }
+$prev = Start-Process $previous -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
+if ($prev.ExitCode -or (Get-Item $installed).VersionInfo.ProductVersion -notlike '2.5.0*') { throw '2.5.0 installation failed' }
+Test-PoolDeskWindow $installed '2.5.0' 'installed'
+$next = Start-Process "./artifacts/PoolDesk-$env:RELEASE_VERSION-Setup.exe" -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
+if ($next.ExitCode -or (Get-FileHash $installed).Hash -ne (Get-FileHash "$portable/PoolDesk.exe").Hash) { throw '2.5.0 upgrade binary mismatch' }
+Test-PoolDeskWindow $installed $env:RELEASE_VERSION 'upgrade'
+foreach ($item in $before) { if ($item.Hash -ne (Get-FileHash -LiteralPath $item.Path).Hash) { throw "2.5.0 upgrade changed $($item.Path)" } }
+Write-Output "Verified 2.5.0 upgrade, settings, project, history, jobs and collection bytes."

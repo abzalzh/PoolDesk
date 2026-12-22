@@ -6,25 +6,32 @@ using System.Windows.Forms;
 class DarkForm : Form {
     internal readonly Panel Body = new Panel { Dock = DockStyle.Fill };
     internal readonly FlowLayoutPanel CaptionActions = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-    readonly Label caption = new Label { UseMnemonic = false, AutoEllipsis = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10,0,0,0) };
+    protected readonly Panel TitleBar = new() { Dock = DockStyle.Top };
+    protected readonly Label caption = new Label { UseMnemonic = false, AutoEllipsis = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10,0,0,0) };
     readonly CaptionButton minimize = new CaptionButton(0), maximize = new CaptionButton(1), close = new CaptionButton(2);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
     public DarkForm() {
         FormBorderStyle = FormBorderStyle.None; Padding = new Padding(4); BackColor = Color.FromArgb(16,19,27);
         DoubleBuffered = true;
-        var bar = new Panel { Height = 36, Dock = DockStyle.Top, BackColor = Color.FromArgb(20,24,34) };
+        var bar = TitleBar;
+        bar.Height = 36;
         caption.ForeColor = Color.FromArgb(159,172,196); caption.Font = new Font("Segoe UI Variable Text",9);
         bar.Resize+=delegate { foreach(Control c in CaptionActions.Controls) c.Height=bar.ClientSize.Height; }; CaptionActions.ControlAdded+=(s,e)=> { e.Control.Height=bar.ClientSize.Height; e.Control.Margin=Padding.Empty; };
         bar.Controls.Add(caption); bar.Controls.Add(CaptionActions);
         CaptionActions.Controls.Add(minimize); CaptionActions.Controls.Add(maximize); CaptionActions.Controls.Add(close);
         Controls.Add(Body); Controls.Add(bar);
-        caption.MouseDown += BeginDrag; bar.MouseDown += BeginDrag;
-        caption.DoubleClick += delegate { ToggleMaximize(); }; bar.DoubleClick += delegate { ToggleMaximize(); };
+        MakeDraggable(caption);
+        MakeDraggable(bar);
         minimize.Click += delegate { WindowState = FormWindowState.Minimized; };
         maximize.Click += delegate { ToggleMaximize(); }; close.Click += delegate { Close(); };
         TextChanged += delegate { caption.Text = Text; };
         RefreshChromeLanguage();
+    }
+    protected void MakeDraggable(Control surface)
+    {
+        surface.MouseDown += BeginDrag;
+        surface.DoubleClick += (_, _) => ToggleMaximize();
     }
     protected override void OnLoad(EventArgs e)
     {
@@ -41,6 +48,8 @@ class DarkForm : Form {
             Disposed += (_,_) => fade.Dispose();
             fade.Start();
         }
+        minimize.Visible = MinimizeBox;
+        maximize.Visible = MaximizeBox;
         base.OnLoad(e);
     }
     protected override void OnShown(EventArgs e) {
@@ -66,7 +75,7 @@ class DarkForm : Form {
         ReleaseCapture(); SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);
     }
     protected override CreateParams CreateParams {
-        get { var cp=base.CreateParams; cp.Style = (cp.Style & ~0x00C40000) | 0x80000 | 0x20000 | 0x10000; return cp; }
+        get { var cp=base.CreateParams; cp.Style = (cp.Style & ~0x00C70000) | 0x80000 | (MinimizeBox ? 0x20000 : 0) | (MaximizeBox ? 0x10000 : 0); return cp; }
     }
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int size);
     protected override void OnHandleCreated(EventArgs e) {
@@ -116,14 +125,20 @@ class CaptionButton : Button {
         this.kind=kind; Width=46; Height=36; Margin=Padding.Empty; FlatStyle=FlatStyle.Flat;
         FlatAppearance.BorderSize=0; BackColor=Color.FromArgb(20,24,34); ForeColor=Color.FromArgb(215,224,240);
         FlatAppearance.MouseOverBackColor=kind==2 ? Color.FromArgb(184,54,72) : Color.FromArgb(45,53,70);
-        TabStop=true;
+        TabStop=false;
     }
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);
         float scale=DeviceDpi/96f; float x=Width/2f,y=Height/2f,r=5*scale;
         using(var pen=new Pen(ForeColor,Math.Max(1,scale))) {
             if(kind==0) e.Graphics.DrawLine(pen,x-r,y+3*scale,x+r,y+3*scale);
-            if(kind==1) e.Graphics.DrawRectangle(pen,x-r,y-r,2*r,2*r);
+            if(kind==1) {
+                if (FindForm()?.WindowState == FormWindowState.Maximized) {
+                    e.Graphics.DrawRectangle(pen,x-r,y-r+2*scale,2*r-2*scale,2*r-2*scale);
+                    e.Graphics.DrawLines(pen, new[] { new PointF(x-r+2*scale,y-r+2*scale), new PointF(x-r+2*scale,y-r), new PointF(x+r,y-r), new PointF(x+r,y+r-2*scale), new PointF(x+r-2*scale,y+r-2*scale) });
+                }
+                else e.Graphics.DrawRectangle(pen,x-r,y-r,2*r,2*r);
+            }
             if(kind==2) { e.Graphics.DrawLine(pen,x-r,y-r,x+r,y+r); e.Graphics.DrawLine(pen,x+r,y-r,x-r,y+r); }
         }
     }

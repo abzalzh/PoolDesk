@@ -38,6 +38,8 @@ class HistoryDialog : DarkForm {
                     (maps.Checked ? UiText.Pick("\nТакже удалить неизменённые папки PoolDesk.", "\nAlso delete unchanged PoolDesk folders.") : ""))) return;
                 working=true; remove.Enabled=maps.Enabled=list.Enabled=false; bool delete=maps.Checked;
                 var warnings=await Task.Run(()=>InstallHistory.Undo(receipt,delete,AppSettings.Current.BackupCount));
+                (Owner as Shell)?.LibraryChanged();
+                Jobs.ListChanged();
                 DarkForm.ShowMessage(this,UiText.Pick("Откат завершён.","Undo complete.")+"\n"+string.Join("\n",warnings)); reload();
             } catch(Exception ex) { DarkForm.ShowMessage(this,DeskUI.Problem(ex)); }
             finally { working=false; maps.Enabled=list.Enabled=true; remove.Enabled=list.SelectedItem is InstallReceipt { Undone:false }; }

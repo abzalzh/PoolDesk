@@ -31,6 +31,10 @@ internal static class CollectorCache
             entries[url] = (Environment.TickCount64+20000,json);
             return doc;
         }
+        catch (OperationCanceledException ex) when (!token.IsCancellationRequested)
+        {
+            throw new IOException(UiText.Pick("osu!Collector не ответил вовремя. Повтори запрос.", "osu!Collector timed out. Try again."), ex);
+        }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests)
         {
             next = Environment.TickCount64 + 30000;

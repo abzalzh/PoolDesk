@@ -9,7 +9,7 @@ using static DeskUI;
 internal sealed class Shell : DarkForm, IMessageFilter
 {
     readonly Panel host = new() { Dock = DockStyle.Fill };
-    readonly Panel top = new() { Dock = DockStyle.Top, Height = 54 };
+    bool readingFile;
     readonly FlowLayoutPanel drawer = new() { Visible = false, Dock = DockStyle.None, Width = 270, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(12), AutoScroll = true };
     readonly Button menu, appearance, center;
     readonly FlowLayoutPanel rail = new() { Dock = DockStyle.Left, Width = 62, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6, 10, 4, 4), AutoScroll = true };
@@ -23,32 +23,51 @@ internal sealed class Shell : DarkForm, IMessageFilter
     int current;
     long slideStart;
     readonly System.Windows.Forms.Timer slide = new() { Interval = Design.SlideFrame };
-    string[] Names() => new[] { T("Главная", "Home"), T("Скачать коллекцию", "Download collection"), T("Турнирные пулы", "Tournament pools"), T("Менеджер коллекций", "Collection manager"), T("Тренировки", "Training sheets"), T("Загрузки", "Downloads"), T("Настройки", "Settings") };
+    string[] Names() => new[] { T("Главная", "Home"), T("Скачать карты", "Download maps"), T("Турниры", "Tournaments"), T("Мои коллекции", "My collections"), T("Тренировки", "Practice"), T("Загрузки", "Downloads"), T("Настройки", "Settings") };
     internal Shell()
     {
         Text = "PoolDesk " + BuildInfo.Version; Font = new Font("Segoe UI", 10); AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
-        MinimumSize = new Size(760, 530); Size = new Size(1100, 780); StartPosition = FormStartPosition.CenterScreen;
+        MinimumSize = new Size(760, 530); Size = new Size(1240, 800); StartPosition = FormStartPosition.CenterScreen;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); KeyPreview = true;
-        menu = Button("☰", ToggleMenu); menu.AccessibleName = T("Открыть меню", "Open navigation");
-        appearance = Button(T("Тема", "Theme"), ChooseTheme); appearance.AccessibleName = T("Сменить тему", "Change theme");
-        appearance.MinimumSize = new Size(100, appearance.MinimumSize.Height);
+        TitleBar.Height = 58;
+        caption.Visible = false;
+        menu = Button("☰", ToggleMenu);
+        menu.AutoSize = false;
+        menu.Size = new Size(52, 36);
+        menu.AccessibleName = T("Открыть меню", "Open navigation");
+        appearance = Button(T("Тема", "Theme"), ChooseTheme);
+        appearance.AccessibleName = T("Сменить тему", "Change theme");
+        appearance.MinimumSize = new Size(82, appearance.MinimumSize.Height);
         center = Button(T("Загрузки", "Downloads"), () => Navigate(5));
-        var chrome = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, Padding = new Padding(8, 2, 8, 2), Margin = Padding.Empty };
-        foreach (var style in new[] { SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize, SizeType.AutoSize })
-            chrome.ColumnStyles.Add(new ColumnStyle(style, style == SizeType.Percent ? 100 : 0));
+        center.Visible = Jobs.Busy;
+        var chrome = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1, Padding = new Padding(8, 2, 8, 2), Margin = Padding.Empty };
+        for (int i = 0; i < chrome.ColumnCount; i++)
+            chrome.ColumnStyles.Add(i == 3 ? new ColumnStyle(SizeType.Percent, 100) : new ColumnStyle(SizeType.AutoSize));
         chrome.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var brand = DeskUI.Text("PoolDesk", 14); brand.Anchor = section.Anchor = AnchorStyles.Left;
+        var logo = new PictureBox { Image = BuildInfo.Logo(36), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(30, 30), Anchor = AnchorStyles.Left, Margin = new Padding(5, 0, 6, 0) };
+        logo.Disposed += (_, _) => logo.Image.Dispose();
+        var brand = DeskUI.Text("PoolDesk", 14);
+        brand.Margin = new Padding(0, 0, 16, 0);
+        brand.Anchor = menu.Anchor = appearance.Anchor = center.Anchor = AnchorStyles.Left;
         section.AutoSize = false;
         section.AutoEllipsis = true;
         section.Dock = DockStyle.Fill;
         section.TextAlign = ContentAlignment.MiddleLeft;
-        chrome.Resize += (_, _) => brand.Visible = chrome.Width >= menu.Width + center.Width + appearance.Width + brand.Width + LogicalToDeviceUnits(190);
-        menu.Anchor = appearance.Anchor = center.Anchor = AnchorStyles.Left;
-        chrome.Controls.Add(menu, 0, 0); chrome.Controls.Add(brand, 1, 0); chrome.Controls.Add(section, 2, 0); chrome.Controls.Add(center, 3, 0); chrome.Controls.Add(appearance, 4, 0);
-        top.Controls.Add(chrome); Body.Controls.Add(host); Body.Controls.Add(rail); Body.Controls.Add(top);
+        MakeDraggable(brand); MakeDraggable(logo); MakeDraggable(section); MakeDraggable(chrome);
+        tooltips.SetToolTip(brand, Text);
+        chrome.Controls.Add(menu, 0, 0);
+        chrome.Controls.Add(logo, 1, 0);
+        chrome.Controls.Add(brand, 2, 0);
+        chrome.Controls.Add(section, 3, 0);
+        chrome.Controls.Add(center, 4, 0);
+        chrome.Controls.Add(appearance, 5, 0);
+        TitleBar.Controls.Add(chrome);
+        chrome.BringToFront();
+        Body.Controls.Add(host);
+        Body.Controls.Add(rail);
         tournament = new Window(); tournament.Embed(); screens[2] = tournament;
         home = new HomePage(Navigate, OpenRecent, id => { Navigate(4); ((TrainingPage)screens[4]).SelectProject(id); },
-            id => { Navigate(5); ((DownloadsPage)screens[5]).SelectJob(id); }, () => OpenSettings(true)); screens[0] = home;
+            id => { Navigate(5); ((DownloadsPage)screens[5]).SelectJob(id); }, () => OpenSettings(true), BrowsePool); screens[0] = home;
         host.Controls.Add(drawer);
         drawer.Paint += (_, e) => {
             using var edge = new Pen(Palette.Current.Stroke);
@@ -62,7 +81,9 @@ internal sealed class Shell : DarkForm, IMessageFilter
             var shortcut = new WorkspaceButton((DeskIcon)i, Names()[i], Names()[i], () => Navigate(n), true) { Dock = DockStyle.None, Size = new Size(46, 42) };
             shortcuts[i] = shortcut; rail.Controls.Add(shortcut); tooltips.SetToolTip(shortcut, Names()[i]);
         }
-        Resize += (s, e) => rail.Visible = ClientSize.Width >= LogicalToDeviceUnits(980);
+        Resize += (_, _) => FitNavigation();
+        DpiChanged += (_, _) => BeginInvoke(new Action(FitNavigation));
+        Shown += (_, _) => FitNavigation();
         tooltips.SetToolTip(menu, T("Меню (F10)", "Navigation (F10)"));
         slide.Tick += (s, e) => {
             double remaining = Math.Max(0, 1 - (Environment.TickCount64 - slideStart) / (double)Design.SlideDuration);
@@ -72,17 +93,29 @@ internal sealed class Shell : DarkForm, IMessageFilter
         KeyDown += (s, e) => {
             if (e.KeyCode == Keys.Escape && drawer.Visible) { e.SuppressKeyPress = true; CloseMenu(); }
             else if (e.KeyCode == Keys.F10) { e.SuppressKeyPress = true; ToggleMenu(); }
+            else if (e.KeyData == (Keys.Control | Keys.L)) {
+                e.SuppressKeyPress = true;
+                Navigate(0);
+                home.FocusAddress();
+            }
+            else if (e.KeyData == (Keys.Control | Keys.O)) {
+                e.SuppressKeyPress = true;
+                CloseMenu();
+                BrowsePool();
+            }
             else if (e.KeyData == (Keys.Control | Keys.F) && !drawer.Visible) {
-                if (current == 1) ((CollectionPage)screens[1]).FocusSearch();
+                if (current == 0) home.FocusAddress();
+                else if (current == 1) ((CollectionPage)screens[1]).FocusSearch();
                 else if (current == 2) tournament.FocusSearch();
                 else if (current == 3) ((ManagerPage)screens[3]).FocusSearch();
+                else if (current == 5) ((DownloadsPage)screens[5]).FocusSearch();
                 else return;
                 e.SuppressKeyPress = true;
             }
         };
         FormClosing += (s, e) => {
             var practice = screens[4] as TrainingPage;
-            if (Jobs.Busy || tournament.Working || practice?.Working == true || screens[1] is CollectionPage { Working: true } || screens[3] is ManagerPage { Working: true })
+            if (readingFile || Jobs.Busy || tournament.Working || practice?.Working == true || screens[1] is CollectionPage { Working: true } || screens[3] is ManagerPage { Working: true })
             {
                 e.Cancel = true;
                 DarkForm.ShowMessage(this, T("Операция ещё идёт. Дождись окончания или отмени задание в загрузках.", "An operation is in progress. Wait or cancel the job in Downloads."));
@@ -94,15 +127,8 @@ internal sealed class Shell : DarkForm, IMessageFilter
         FormClosed += (s, e) => { MapActions.Stop(); Jobs.Changed -= JobChanged; slide.Dispose(); tooltips.Dispose(); if (!tournament.IsDisposed) tournament.Dispose(); };
         AllowDrop = true;
         DragEnter += (_,e) => { if (DroppedFile(e) != null) e.Effect = DragDropEffects.Copy; };
-        DragDrop += (_,e) => {
-            if (DroppedFile(e) is not string file || tournament.Working) return;
-            _ = GuardAsync(this,async () => {
-                int choice = Choice.Pick(this, System.IO.Path.GetFileName(file),new[]{T("Турнирный пул","Tournament pool"),T("Коллекция","Collection")});
-                if (choice < 0) return;
-                Navigate(choice == 0 ? 2 : 1);
-                if (choice == 0) await tournament.OpenFilePool(file);
-                else await ((CollectionPage)screens[1]).LoadMaps(file);
-            });
+        DragDrop += (_, e) => {
+            if (DroppedFile(e) is string file) OpenFile(file);
         };
         Jobs.Changed += JobChanged; Navigate(0); ThemeManager.Apply(this);
         Shown += async (s, e) => {
@@ -113,7 +139,56 @@ internal sealed class Shell : DarkForm, IMessageFilter
             await RefreshGameStatus();
         };
     }
-    internal bool CanUpdate => !Jobs.Busy && !tournament.Working && screens[4] is not TrainingPage { Working: true }
+    void FitNavigation()
+    {
+        if (IsDisposed || shortcuts[^1] == null) return;
+        bool expanded = ClientSize.Width >= LogicalToDeviceUnits(1140);
+        rail.Visible = ClientSize.Width >= LogicalToDeviceUnits(890);
+        menu.Visible = !expanded;
+        rail.Width = LogicalToDeviceUnits(expanded ? 196 : 64);
+        rail.Padding = new Padding(LogicalToDeviceUnits(7), LogicalToDeviceUnits(16), 0, 0);
+        foreach (var shortcut in shortcuts)
+        {
+            shortcut.Width = rail.Width - LogicalToDeviceUnits(14);
+            shortcut.Height = LogicalToDeviceUnits(43);
+            shortcut.Invalidate();
+        }
+    }
+    void BrowsePool()
+    {
+        if (readingFile) return;
+        string path = PickFile(this, PoolFiles.Filter, false);
+        if (path != null) OpenFile(path);
+    }
+    void OpenFile(string path) => _ = GuardAsync(this, () => ImportFile(path));
+    internal async Task ImportFile(string path)
+    {
+        if (readingFile) return;
+        readingFile = true;
+        home.SetBusy(true);
+        try
+        {
+            var parsed = await Task.Run(() => PoolFiles.Read(path, null));
+            if (IsDisposed) return;
+            int page = parsed.Tournament ? 2 : 1;
+            if (!CanOpen(page)) return;
+            Navigate(page);
+            if (parsed.Tournament) tournament.ShowFile(parsed, path);
+            else await ((CollectionPage)screens[1]).LoadMaps(path, parsed);
+        }
+        finally
+        {
+            readingFile = false;
+            if (!IsDisposed) home.SetBusy(false);
+        }
+    }
+    bool CanOpen(int page)
+    {
+        bool working = page == 2 ? tournament.Working : screens[1] is CollectionPage { Working: true };
+        if (working) Notify(T("Дождись завершения текущей операции.", "Wait for the current operation to finish."));
+        return !working;
+    }
+    internal bool CanUpdate => !readingFile && !Jobs.Busy && !tournament.Working && screens[4] is not TrainingPage { Working: true }
         && screens[4] is not TrainingPage { HasUnsaved: true } && screens[1] is not CollectionPage { Working: true }
         && screens[3] is not ManagerPage { Working: true };
     static string DroppedFile(DragEventArgs e) =>
@@ -123,7 +198,7 @@ internal sealed class Shell : DarkForm, IMessageFilter
     void OpenRecent(RecentPool item)
     {
         int page = item.PageIndex;
-        if (page < 1) return;
+        if (page < 1 || !CanOpen(page)) return;
         Navigate(page);
         if (page == 2) tournament.OpenSource(item.Url);
         else ((CollectionPage)screens[1]).OpenSource(item.Url);
@@ -132,14 +207,14 @@ internal sealed class Shell : DarkForm, IMessageFilter
     {
         string saved = AppSettings.Current.OsuFolder;
         bool found;
-        try { found = await Task.Run(() => OsuLocator.Valid(saved) || OsuLocator.Find(saved).Count > 0); }
+        try { found = await Task.Run(() => OsuLocator.ConfiguredOrUnique(saved) != null); }
         catch (Exception ex) { CrashLog.Write(ex); found = false; }
         if (!IsDisposed && saved == AppSettings.Current.OsuFolder)
             home.GameStatus.Text = found ? T("osu!stable найден · Папка игры", "osu!stable found · Game folder") : T("Указать папку osu!stable", "Choose osu!stable folder");
     }
     void OpenSettings(bool gameTab)
     {
-        if (Jobs.Busy || tournament.Working || screens[1] is CollectionPage { Working: true } || screens[3] is ManagerPage { Working: true } || screens[4] is TrainingPage { Working: true })
+        if (readingFile || Jobs.Busy || tournament.Working || screens[1] is CollectionPage { Working: true } || screens[3] is ManagerPage { Working: true } || screens[4] is TrainingPage { Working: true })
         {
             ShowMessage(this, T("Дождись окончания операции перед изменением настроек.", "Wait for the current operation before changing settings."));
             return;
@@ -213,7 +288,8 @@ internal sealed class Shell : DarkForm, IMessageFilter
         current = i; next.Visible = true; next.BringToFront(); section.Text = " / " + Names()[i];
         for (int n = 0; n < shortcuts.Length; n++) { shortcuts[n].Current = i == n; shortcuts[n].Invalidate(); }
         if (next is ManagerPage manager) manager.ActivatePage();
-        next.SelectNextControl(null, true, true, true, true);
+        if (i == 0) home.FocusAddress();
+        else next.SelectNextControl(null, true, true, true, true);
     }
     void ChooseTheme()
     {
@@ -222,11 +298,27 @@ internal sealed class Shell : DarkForm, IMessageFilter
     }
     internal static string[] ThemeLabels() => new[] { T("Как в Windows", "System default"), T("Тёмная", "Dark"), T("Светлая", "Light"), T("Фиолетовая", "Purple") };
     void ApplyTheme() { ThemeManager.Apply(this); home.RefreshMotion(); Invalidate(true); }
+    internal void CollectionChanged() => (screens[1] as CollectionPage)?.MarkStale();
+    internal void LibraryChanged()
+    {
+        CollectionChanged();
+        tournament.MarkStale();
+        (screens[3] as ManagerPage)?.MarkStale();
+    }
     int lastJobRevision = -1;
+    int libraryRevision = Jobs.LibraryRevision;
     void JobChanged() {
         if (IsDisposed) return;
+        tournament.RefreshPause();
         if (lastJobRevision == Jobs.Revision) { if (home.Visible) home.RefreshJob(); return; }
-        lastJobRevision = Jobs.Revision; center.Text = Jobs.Busy ? Names()[5] + "  ●" : Names()[5];
+        lastJobRevision = Jobs.Revision;
+        if (libraryRevision != Jobs.LibraryRevision)
+        {
+            libraryRevision = Jobs.LibraryRevision;
+            LibraryChanged();
+        }
+        center.Visible = Jobs.Busy;
+        center.Text = Jobs.Busy ? Names()[5] + "  ●" : Names()[5];
         if (home.Visible) _ = home.RefreshRecent();
     }
     internal void ToggleMenu()
@@ -263,7 +355,7 @@ internal sealed class Shell : DarkForm, IMessageFilter
         Application.RemoveMessageFilter(this);
         slide.Stop();
         drawer.Visible = false;
-        menu.Focus();
+        if (menu.Visible) menu.Focus(); else shortcuts[current].Focus();
     }
 }
 internal static class BuildInfo

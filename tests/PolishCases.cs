@@ -122,12 +122,15 @@ partial class TestRunner
         });
         Test("collection reset restores sort and combined search, disposal is repeatable", () =>
         {
-            var page = new CollectionPage();
+            var page = new CollectionPage { Size = new Size(1240, 680) };
+            var source = Path.Combine(root, "reset-sort.csv");
+            File.WriteAllText(source, "beatmapId,beatmapsetId,title,difficulty,stars\n12,34,One,Hard,4\n56,78,Two,Easy,2");
+            Pump(AsValue(page.LoadMaps(source)));
             var sort = Descendants(page).OfType<ComboBox>().Single(c => c.Items.Contains("★ ↑"));
             sort.SelectedIndex = 1;
             var reset = Descendants(page).OfType<Button>().Single(b => b.Text == DeskUI.T("Сбросить", "Reset"));
             reset.PerformClick();
-            Check(sort.SelectedIndex == 0, "sort not reset");
+            Check(sort.SelectedIndex == 0 && Descendants(page).OfType<DataGridView>().Single()[1, 0].Value.ToString() == "Two", "sort not reset");
             var map = Chart(123); map.Creator = "Mapper";
             Check(map.Matches(new[] { "mapper", "123", "Off" }) && !map.Matches(new[] { "Mapper", "999" }), "combined match");
             page.Dispose(); page.Dispose();

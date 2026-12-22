@@ -25,6 +25,7 @@ internal static class DeskUI
     {
         string message = ex.Message;
         if (labels.ContainsKey(message)) return Caption(message);
+        if (message.StartsWith("В CSV нужен столбец ", StringComparison.Ordinal) || message.StartsWith("CSV needs the column ", StringComparison.Ordinal)) return message;
         if (L.Strings.ContainsKey(message)) return L.T(message);
         if (L.Strings.ContainsValue(message)) return message;
         if (message.StartsWith(T("Неподдерживаемая версия scores.db — ", "Unsupported scores.db version — "), StringComparison.Ordinal) ||
@@ -253,21 +254,32 @@ internal static class DeskUI
             ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
             ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
             CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
-            ColumnHeadersHeight = 40
+            ColumnHeadersHeight = 40,
+            Margin = new Padding(0, 5, 0, 6)
         };
         g.RowTemplate.Height = Design.RowHeight;
+        g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", 9.5f);
         g.ColumnHeadersDefaultCellStyle.Padding = new Padding(7, 7, 4, 7);
         g.DefaultCellStyle.Padding = new Padding(7, 0, 4, 0);
         g.DefaultCellStyle.Font = new Font("Segoe UI", 10);
         foreach (var h in headers) g.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = h, MinimumWidth = 48, SortMode = DataGridViewColumnSortMode.NotSortable });
         return g;
     }
+    internal static void SetPresenceColor(DataGridViewCellStyle cell, MapState state)
+    {
+        var p = Palette.Current;
+        cell.ForeColor = cell.SelectionForeColor = state switch {
+            MapState.InstalledExact => p.SlotInk("NM"),
+            MapState.ArchiveOnly or MapState.InstalledById => p.SlotInk("DT"),
+            MapState.DifferentVersion or MapState.Unresolved => p.Warning,
+            MapState.Missing => p.SlotInk("HR"),
+            _ => p.Muted
+        };
+    }
     internal static string StableRoot(Control owner)
     {
-        string root = AppSettings.Current.OsuFolder;
-        if (OsuLocator.Valid(root)) return root;
-        var found = OsuLocator.Find(root);
-        if (found.Count == 1) return found[0];
+        string root = OsuLocator.ConfiguredOrUnique(AppSettings.Current.OsuFolder);
+        if (root != null) return root;
         using var f = new FolderBrowserDialog { Description = T("Выбери папку с osu!.exe", "Choose the folder containing osu!.exe") };
         if (f.ShowDialog(owner.FindForm()) != DialogResult.OK) return null;
         Stable.Songs(f.SelectedPath); var copy = AppSettings.Current.Copy(); copy.OsuFolder = f.SelectedPath; copy.Apply(); return f.SelectedPath;

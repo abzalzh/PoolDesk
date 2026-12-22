@@ -47,6 +47,8 @@ internal sealed class ControlChrome : NativeWindow
         control.HandleCreated += (_, _) => AssignHandle(control.Handle);
         control.HandleDestroyed += (_, _) => ReleaseHandle();
         if (control.IsHandleCreated) AssignHandle(control.Handle);
+        if (control is TextBox input && input.PlaceholderText.Length != 0)
+            input.TextChanged += (_, _) => { if (input.TextLength <= 1) input.Invalidate(); };
         control.GotFocus += (_, _) => control.Invalidate();
         control.LostFocus += (_, _) => control.Invalidate();
     }
@@ -80,6 +82,15 @@ internal sealed class ControlChrome : NativeWindow
             else
             {
                 int w = owner.Width, h = owner.Height;
+                if (owner is TextBox { TextLength: 0, Multiline: false } input && input.PlaceholderText.Length > 0 && (printing || m.Msg == Paint))
+                {
+                    var area = Rectangle.Inflate(new Rectangle(0, 0, w, h), -2, -2);
+                    using var bg = new SolidBrush(input.BackColor);
+                    if (input.Focused) { area.X += 3; area.Width = Math.Max(0, area.Width - 3); }
+                    g.FillRectangle(bg, area);
+                    TextRenderer.DrawText(g, input.PlaceholderText, input.Font, area, p.Muted,
+                        TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                }
                 if (owner is ComboBox)
                 {
                     int width = Math.Min(w - 1, SystemInformation.VerticalScrollBarWidth + 2);

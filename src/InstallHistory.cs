@@ -25,6 +25,26 @@ class InstallReceipt {
     public int Completed,Skipped,Failed;
     public int Requested, BeforeCount, AfterCount, WithoutChecksum, LocalAdded, Downloads;
     public bool IndexKnown;
+    public DateTime? IndexCheckedAt;
+    internal InstallReceipt Recheck()
+    {
+        if (!Guid.TryParseExact(Id, "N", out _) || string.IsNullOrEmpty(Root))
+            throw new InvalidOperationException();
+        var index = StableIndex.Read(Root);
+        if (index == null) throw new IOException(UiText.Pick(
+            "Не удалось прочитать osu!.db. Закрой osu!stable после импорта и повтори проверку.",
+            "Could not read osu!.db. Close osu!stable after importing and check again."));
+        var saved = AppPaths.Load<InstallReceipt>(FilePath);
+        if (saved.Id != Id || saved.JobId != JobId || saved.Root != Root || saved.Undone ||
+            saved.State is not ("Completed" or "AwaitingImport" or "Partial") || !saved.Hashes.SequenceEqual(Hashes))
+            throw new InvalidOperationException(UiText.Pick("История изменилась. Открой отчёт заново.", "History changed. Reopen the report."));
+        saved.IndexKnown = true;
+        saved.PendingImport = saved.Hashes.Except(index, StringComparer.OrdinalIgnoreCase).ToList();
+        saved.IndexCheckedAt = DateTime.UtcNow;
+        if (saved.State != "Partial") saved.State = saved.PendingImport.Count > 0 ? "AwaitingImport" : "Completed";
+        saved.Save();
+        return saved;
+    }
     public List<string> PendingImport = new();
     public Dictionary<string,string> ActualHashes = new();
     internal string Outcome => State == "Completed" && !string.IsNullOrEmpty(Root) && !IndexKnown
@@ -45,7 +65,8 @@ static class InstallHistory {
             try {
                 var entry = AppPaths.Load<InstallReceipt>(file);
                 if (Guid.TryParseExact(entry.Id, "N", out _) && entry.Id == Path.GetFileNameWithoutExtension(file)
-                    && entry.Hashes != null && entry.Folders != null && entry.AddedHashes != null && entry.RemovedHashes != null)
+                    && entry.Hashes != null && entry.Folders != null && entry.AddedHashes != null && entry.RemovedHashes != null
+                    && entry.PendingImport != null && entry.Errors != null && entry.Collection != null && entry.Root != null)
                 {
                     if (entry.State == "Running" && !Jobs.IsPending(entry.JobId)) entry.State = "Interrupted";
                     result.Add(entry);

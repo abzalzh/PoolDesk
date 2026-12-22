@@ -95,7 +95,7 @@ internal sealed class TrainingProject
         if (MinSamples < 2 || EstablishedSamples <= MinSamples || EstablishedSamples > 1000 || AccuracyMadLimit <= 0 || AccuracyMadLimit > 100 ||
             TeamSize < 1 || TeamSize > 8 || Schema != 1 || !Guid.TryParseExact(Id, "N", out _) || string.IsNullOrWhiteSpace(Name) || Name.Length > 256 ||
             Slots == null || Players == null || Attempts == null || Changes == null || Players.Count == 0 || Players.Count > 256 || Slots.Count > 50000 || Attempts.Count > 200000 ||
-            !ids(Slots.Select(s => s.Id)) || !ids(Players.Select(p => p.Id)) || !ids(Attempts.Select(a => a.Id))) throw new InvalidDataException("Invalid training project or unsupported schema.");
+            !ids(Slots.Select(s => s?.Id)) || !ids(Players.Select(p => p?.Id)) || !ids(Attempts.Select(a => a?.Id))) throw new InvalidDataException("Invalid training project or unsupported schema.");
         var slots = Slots.Select(s => s.Id).ToHashSet(); var players = Players.Select(p => p.Id).ToHashSet();
         if (Slots.Any(s => s.MapId <= 0 || s.Title == null || s.Difficulty == null || s.LineupIds == null || s.LineupIds.Any(id => !players.Contains(id))) || Players.Any(p => string.IsNullOrWhiteSpace(p.Name))) throw new InvalidDataException("Invalid roster.");
         if (Attempts.Any(a => !slots.Contains(a.SlotId) || !players.Contains(a.PlayerId) || !Profiles.Contains(a.Scoring) || a.Accuracy < 0 || a.Accuracy > 100 || a.Score < 0 || a.Misses < 0 || a.Combo < 0 || string.IsNullOrWhiteSpace(a.Mods) || string.IsNullOrWhiteSpace(a.Ruleset)))
