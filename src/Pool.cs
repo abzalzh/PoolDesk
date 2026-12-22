@@ -16,7 +16,10 @@ using System.Windows.Forms;
 
 class Chart {
     public int Id, Set;
-    public string Slot, Song, Difficulty;
+    internal (int Set, int Id, string Hash) Key => (Set, Id, (Checksum ?? "").ToLowerInvariant());
+    public string Slot, Song, Difficulty, Round;
+    internal Chart InRound(string name) { var copy = (Chart)MemberwiseClone(); copy.Round = name; return copy; }
+    public long? DownloadBytes;
     public double? Stars, CS, AR, OD, HP, BPM, Length;
     public string Creator, Mode, Status, Checksum;
     public double? BaseStars, ModStars;
@@ -30,8 +33,50 @@ class Chart {
             (FreeMods ? L.T(" (FM/TB: набор модов не задан)") : "") + "\n" +
             (RatingLoading ? L.T("Рассчитываю по файлу карты…") : !String.IsNullOrEmpty(RatingError) ? L.Translate(RatingError) : L.T("rosu-pp 4.0.1 · stable · остальные параметры — без модов"));
     } }
+    internal bool Matches(string[] terms)
+    {
+        if (terms.Length == 0) return true;
+        Span<char> number = stackalloc char[12];
+        foreach (var term in terms)
+        {
+            const StringComparison match = StringComparison.OrdinalIgnoreCase;
+            if (term.StartsWith("id:", match) && int.TryParse(term.AsSpan(3), out int exact))
+            {
+                if (Id <= 0 || Id != exact) return false;
+                continue;
+            }
+            if (Slot?.Contains(term, match) == true || Song?.Contains(term, match) == true ||
+                Creator?.Contains(term, match) == true || Difficulty?.Contains(term, match) == true) continue;
+            if (term.Length > 0 && char.IsAsciiDigit(term[0]) && Id > 0 && Id.TryFormat(number, out int size) && number[..size].Contains(term.AsSpan(), match)) continue;
+            return false;
+        }
+        return true;
+    }
+    // Parse full osu! links once per search, before filtering large collections.
+    internal static string[] SearchTerms(string query)
+    {
+        var terms = query.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < terms.Length; i++)
+            if (terms[i].StartsWith("https://osu.ppy.sh/", StringComparison.OrdinalIgnoreCase) && BeatmapLinkId(terms[i]) is > 0 and var id)
+                terms[i] = "id:" + id;
+        return terms;
+    }
+    static int BeatmapLinkId(string term)
+    {
+        if (!Uri.TryCreate(term, UriKind.Absolute, out var uri)) return 0;
+        string value = uri.AbsolutePath.StartsWith("/beatmaps/", StringComparison.OrdinalIgnoreCase) || uri.AbsolutePath.StartsWith("/b/", StringComparison.OrdinalIgnoreCase)
+            ? uri.AbsolutePath.TrimEnd('/').Split('/').Last()
+            : uri.AbsolutePath.StartsWith("/beatmapsets/", StringComparison.OrdinalIgnoreCase) ? uri.Fragment.Split('/').Last() : "";
+        return int.TryParse(value, out int id) ? id : 0;
+    }
     public bool Available { get { return Id > 0 && Set > 0 && !String.IsNullOrWhiteSpace(Difficulty); } }
     public string Url { get { return Id > 0 ? "https://osu.ppy.sh/beatmaps/" + Id : L.T("Источник не передал ID карты — ссылка неизвестна."); } }
+    internal static string Duration(double? value)
+    {
+        if (value is not (>= 0 and <= int.MaxValue)) return "—";
+        int seconds = (int)value.Value;
+        return $"{seconds / 60}:{seconds % 60:00}";
+    }
     public static string Display(double? value) { return value.HasValue ? value.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "—"; }
     public string StarText { get { return ModStars.HasValue ? FormatStars(ModStars) + " " + ModCode + (FreeMods ? "*" : "") : RatingLoading ? L.T("Расчёт…") : "—"; } }
 }
@@ -43,6 +88,7 @@ class Stage {
 class Pool {
     public string Name;
     public string Source="";
+    internal string LocalKey = "";
     public bool Tournament;
     public List<Stage> Stages = new List<Stage>();
     internal string[] SlotNames() => Stages.SelectMany(s => s.Maps)
@@ -56,7 +102,8 @@ class Pool {
     };
     static readonly HttpClient http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
     public string Description = "", Author = "";
-    internal const string ExampleCollection = "https://osucollector.com/collections/2213/Aim-Control%2FTech%2FAlt%2FRead";
+    internal const string ExampleTournament = "https://osucollector.com/tournaments/73";
+    internal const string ExampleCollection = "https://osucollector.com/collections/2213";
 
     static string Field(JsonElement obj, string key) =>
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : "";
@@ -88,6 +135,7 @@ class Pool {
             }
             pool.Stages.Add(stage);
         }
+        if (!pool.Stages.Any(stage => stage.Maps.Count > 0)) throw new InvalidDataException(L.T("В пуле пока нет карт."));
         return pool;
     }
     static Chart Parse(JsonElement map, string slot, Dictionary<int,JsonElement> sets) {
@@ -131,33 +179,36 @@ class Pool {
         if (!TrySource(link, out string kind, out string id)) throw new IOException(L.T("Вставь HTTPS-ссылку на osu!Collector."));
         string url = "https://osucollector.com/api/" + kind + "/" + id;
         bool tournament = kind == "tournaments";
-        using var metadata = await InputPolicy.Json(http, url + (tournament ? "" : "?withBeatmapsets=false"), token).ConfigureAwait(false);
+        using var metadata = await CollectorCache.Get(http, url + (tournament ? "" : "?withBeatmapsets=false"), token).ConfigureAwait(false);
         Pool pool;
         if (tournament) pool = TournamentData(metadata.RootElement);
         else {
             if (Number(metadata.RootElement,"beatmapCount") > InputPolicy.MapLimit) throw new InvalidDataException("Collection exceeds 50,000 difficulties.");
-            using var all = await InputPolicy.Json(http, url + "/beatmapsv3?perPage=50000", token).ConfigureAwait(false);
+            using var all = await CollectorCache.Get(http, url + "/beatmapsv3?perPage=50000", token).ConfigureAwait(false);
             pool = CollectionData(metadata.RootElement,all.RootElement);
         }
         pool.Source = new Uri(link.Trim()).GetLeftPart(UriPartial.Path);
         if (!pool.Stages.Any(s => s.Maps.Count != 0)) throw new InvalidDataException(L.T("В пуле пока нет карт."));
         return pool;
     }
-    public static Dictionary<int,string> Inspect(string path,IEnumerable<int> required) {
+    public static Dictionary<int,string> Inspect(string path,IEnumerable<int> required, System.Threading.CancellationToken token = default, bool verifyAssets = false) {
         var found = new Dictionary<int,string>();
         if (new FileInfo(path).Length > InputPolicy.ArchiveBytes) throw new InvalidDataException("Archive too large.");
         using(var zip = InputPolicy.OpenArchive(path))
         using(var md5 = MD5.Create()) {
             InputPolicy.Archive(zip);
-            foreach(var file in zip.Entries.Where(e=>e.Name.EndsWith(".osu",StringComparison.OrdinalIgnoreCase))) {
-                if(file.Length > 64*1024*1024) throw new IOException(L.T("Слишком большой файл сложности."));
+            foreach(var file in zip.Entries) {
+                token.ThrowIfCancellationRequested();
+                if (!file.Name.EndsWith(".osu", StringComparison.OrdinalIgnoreCase)) {
+                    if (verifyAssets && file.Name.Length > 0) InputPolicy.CopyEntry(file, Stream.Null, token);
+                    continue;
+                }
 
                 using(var bytes = new MemoryStream()) {
-                    InputPolicy.CopyEntry(file, bytes);
+                    InputPolicy.CopyEntry(file, bytes, token);
                     byte[] raw = bytes.ToArray();
-                    var match = Regex.Match(Encoding.UTF8.GetString(raw),@"(?m)^BeatmapID\s*:\s*(\d+)\s*$");
-                    int id;
-                    if(int.TryParse(match.Groups[1].Value,out id))
+                    int id = LocalInventory.Id(raw);
+                    if(id > 0)
                         if (!found.TryAdd(id, Convert.ToHexString(md5.ComputeHash(raw)).ToLowerInvariant())) throw new InvalidDataException("Duplicate difficulty ID.");
                 }
             }
@@ -170,7 +221,9 @@ class Pool {
 
 class Stable {
     public static void Closed() {
-        if(Process.GetProcessesByName("osu!").Length != 0) throw new IOException(L.T("Закрой osu!stable и повтори установку."));
+        var clients = Process.GetProcessesByName("osu!");
+        foreach (var process in clients) process.Dispose();
+        if(clients.Length != 0) throw new IOException(L.T("Закрой osu!stable и повтори установку."));
     }
     public static string Songs(string root) {
         if(!File.Exists(Path.Combine(root,"osu!.exe"))) throw new IOException(L.T("Выбери папку с osu!.exe."));

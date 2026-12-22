@@ -9,31 +9,42 @@ using System.Text.Json;
 using System.Threading.Tasks;
 
 static class UiText {
-    internal static string Pick(string ru,string en) { return L.English?en:ru; }
-    internal static string State(string state) { if(L.English) return state; return state switch { "Queued"=>"В очереди", "Completed"=>"Завершено", "Partial"=>"Частично", "Cancelled"=>"Отменено", "Interrupted"=>"Прервано", "Removed"=>"Удалено", "Running"=>"В процессе", _=>state }; }
+    internal static string Pick(string ru,string en) => DeskUI.T(ru, en);
+    internal static string State(string state) { if(state == "AwaitingImport") return Pick("Ожидает импорта в osu!", "Waiting for osu! import"); if(L.English) return state; return state switch { "Queued"=>"В очереди", "Completed"=>"Завершено", "Partial"=>"Частично", "Cancelled"=>"Отменено", "Interrupted"=>"Прервано", "Removed"=>"Удалено", "Running"=>"В процессе", _=>state }; }
 }
 class SettingsDialog : Preferences { }
 class HistoryDialog : DarkForm {
     internal HistoryDialog() {
         Text=UiText.Pick("История установок","Installation history"); Font=new Font("Segoe UI Variable Text",10); Size=new Size(940,550); MinimumSize=new Size(760,420); StartPosition=FormStartPosition.CenterParent;
         var panel=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(20)};
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         panel.RowStyles.Add(new RowStyle(SizeType.Percent,100)); for(int i=1;i<4;i++) panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); Body.Controls.Add(panel);
         var list=new ListBox{Dock=DockStyle.Fill,BackColor=Window.Surface,ForeColor=Window.Ink,HorizontalScrollbar=true}; panel.Controls.Add(list);
+        DeskUI.StyleList(list);
         var note=new Label{AutoSize=true,ForeColor=Window.Muted,Text=UiText.Pick("Удаляются только добавленные этой установкой записи. Изменённые и общие карты сохраняются.","Only entries added by this installation are removed. Changed and shared maps are kept."),Margin=new Padding(0,12,0,8)}; panel.Controls.Add(note);
         var maps=new CheckBox{Text=UiText.Pick("Также удалить неизменённые карты, созданные PoolDesk","Also delete unchanged maps created by PoolDesk"),AutoSize=true,ForeColor=Window.Ink}; panel.Controls.Add(maps);
-        var remove=new Button{Text=UiText.Pick("Удалить этот пул","Remove this pool"),Height=40,Dock=DockStyle.Fill,BackColor=Window.Pink,FlatStyle=FlatStyle.Flat}; panel.Controls.Add(remove);
+        var remove=new ReadableButton { Text=UiText.Pick("Откатить установку…","Undo installation…"), AutoSize=true,
+            MinimumSize=new Size(0,Design.ControlHeight), Padding=new Padding(10,3,10,3), Anchor=AnchorStyles.Left, Enabled=false };
+        panel.Controls.Add(remove);
+        bool working = false;
+        list.SelectedIndexChanged += (_, _) => { maps.Checked=false; remove.Enabled=!working && list.SelectedItem is InstallReceipt { Undone:false }; };
+        panel.Resize += (_, _) => note.MaximumSize=maps.MaximumSize=new Size(Math.Max(100, panel.ClientSize.Width-panel.Padding.Horizontal-10),0);
         Action reload=()=> { list.Items.Clear(); list.Items.AddRange(InstallHistory.ReadAll().Where(x=>!string.IsNullOrEmpty(x.Root)).Cast<object>().ToArray()); }; reload();
         remove.Click+=async delegate {
             var receipt=list.SelectedItem as InstallReceipt; if(receipt==null) return;
             try {
                 Stable.Closed();
-                if(MessageBox.Show(this,UiText.Pick("Удалить добавления этой установки?","Remove this installation's additions?"),"PoolDesk",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) return;
-                remove.Enabled=false; bool delete=maps.Checked;
+                if(!DeskUI.Confirm(this, receipt + "\n" + UiText.Pick("Отменить изменения коллекции?", "Undo collection changes?") +
+                    (maps.Checked ? UiText.Pick("\nТакже удалить неизменённые папки PoolDesk.", "\nAlso delete unchanged PoolDesk folders.") : ""))) return;
+                working=true; remove.Enabled=maps.Enabled=list.Enabled=false; bool delete=maps.Checked;
                 var warnings=await Task.Run(()=>InstallHistory.Undo(receipt,delete,AppSettings.Current.BackupCount));
-                DarkForm.ShowMessage(this,UiText.Pick("Записи пула удалены.","Pool entries removed.")+"\n"+string.Join("\n",warnings)); reload();
-            } catch(Exception ex) { DarkForm.ShowMessage(this,ex.Message); }
-            finally { remove.Enabled=true; }
+                (Owner as Shell)?.LibraryChanged();
+                Jobs.ListChanged();
+                DarkForm.ShowMessage(this,UiText.Pick("Откат завершён.","Undo complete.")+"\n"+string.Join("\n",warnings)); reload();
+            } catch(Exception ex) { DarkForm.ShowMessage(this,DeskUI.Problem(ex)); }
+            finally { working=false; maps.Enabled=list.Enabled=true; remove.Enabled=list.SelectedItem is InstallReceipt { Undone:false }; }
         };
+        FormClosing += (_, e) => { if (working) e.Cancel = true; };
         ThemeManager.Apply(this,AppSettings.Current.Theme=="Light");
     }
 }
@@ -48,19 +59,5 @@ static class SupportTools {
         static Version Normal(Version v)=>new Version(v.Major,v.Minor,Math.Max(0,v.Build),Math.Max(0,v.Revision));
         var current=Normal(Version.Parse(installed.Split('-')[0]));var next=Normal(candidate);
         return next>current||next==current&&installed.Contains('-');
-    }
-    internal static async Task<string> CheckUpdate() {
-        using(var http=new HttpClient{Timeout=TimeSpan.FromSeconds(20)}) {
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("PoolDesk/"+BuildInfo.Version);
-            using(var doc=await InputPolicy.Json(http,"https://api.github.com/repos/abzalzh/PoolDesk/releases?per_page=30",default)) {
-                foreach(var release in doc.RootElement.EnumerateArray()) {
-                    if(release.GetProperty("draft").GetBoolean()||release.GetProperty("prerelease").GetBoolean()) continue;
-                    string tag=release.GetProperty("tag_name").GetString(); Version version;
-                    if(tag==null||!tag.StartsWith("v",StringComparison.OrdinalIgnoreCase)||!Version.TryParse(tag.TrimStart('v','V'),out version)||!IsNewer(version,BuildInfo.Version)) continue;
-                    return "https://github.com/abzalzh/PoolDesk/releases/tag/"+Uri.EscapeDataString(tag);
-                }
-            }
-        }
-        return null;
     }
 }

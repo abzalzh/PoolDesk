@@ -86,6 +86,13 @@ internal static class InputPolicy
         }
     }
 
+    // ZIP uses the reflected IEEE CRC-32 polynomial for the uncompressed bytes.
+    static readonly uint[] crcTable = Enumerable.Range(0,256).Select(n => {
+        uint value = (uint)n;
+        for (int i = 0; i < 8; i++) value = (value >> 1) ^ ((value & 1) == 0 ? 0u : 0xedb88320u);
+        return value;
+    }).ToArray();
+
     internal static void CopyEntry(ZipArchiveEntry entry, Stream target, CancellationToken token = default)
     {
         using var input = entry.Open();
@@ -93,15 +100,20 @@ internal static class InputPolicy
         try
         {
             long remaining = entry.Length;
+            uint crc = uint.MaxValue;
             int count;
             while ((count = input.Read(buffer, 0, buffer.Length)) != 0)
             {
                 token.ThrowIfCancellationRequested();
                 if (count > remaining) throw new InvalidDataException("Archive entry length mismatch.");
+                for (int i = 0; i < count; i++)
+                    crc = (crc >> 8) ^ crcTable[(crc ^ buffer[i]) & 255];
                 target.Write(buffer, 0, count);
                 remaining -= count;
             }
             if (remaining != 0) throw new InvalidDataException("Incomplete archive entry.");
+            if (~crc != entry.Crc32)
+                throw new InvalidDataException(UiText.Pick("Повреждён архив карты. Не совпадает CRC-32.", "Damaged archive. CRC-32 mismatch."));
         }
         finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }
     }

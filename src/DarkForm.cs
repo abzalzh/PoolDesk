@@ -6,27 +6,62 @@ using System.Windows.Forms;
 class DarkForm : Form {
     internal readonly Panel Body = new Panel { Dock = DockStyle.Fill };
     internal readonly FlowLayoutPanel CaptionActions = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-    readonly Label caption = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10,0,0,0) };
+    protected readonly Panel TitleBar = new() { Dock = DockStyle.Top };
+    protected readonly Label caption = new Label { UseMnemonic = false, AutoEllipsis = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10,0,0,0) };
     readonly CaptionButton minimize = new CaptionButton(0), maximize = new CaptionButton(1), close = new CaptionButton(2);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
     public DarkForm() {
         FormBorderStyle = FormBorderStyle.None; Padding = new Padding(4); BackColor = Color.FromArgb(16,19,27);
         DoubleBuffered = true;
-        var bar = new Panel { Height = 36, Dock = DockStyle.Top, BackColor = Color.FromArgb(20,24,34) };
+        var bar = TitleBar;
+        bar.Height = 36;
         caption.ForeColor = Color.FromArgb(159,172,196); caption.Font = new Font("Segoe UI Variable Text",9);
         bar.Resize+=delegate { foreach(Control c in CaptionActions.Controls) c.Height=bar.ClientSize.Height; }; CaptionActions.ControlAdded+=(s,e)=> { e.Control.Height=bar.ClientSize.Height; e.Control.Margin=Padding.Empty; };
         bar.Controls.Add(caption); bar.Controls.Add(CaptionActions);
         CaptionActions.Controls.Add(minimize); CaptionActions.Controls.Add(maximize); CaptionActions.Controls.Add(close);
         Controls.Add(Body); Controls.Add(bar);
-        caption.MouseDown += BeginDrag; bar.MouseDown += BeginDrag;
-        caption.DoubleClick += delegate { ToggleMaximize(); }; bar.DoubleClick += delegate { ToggleMaximize(); };
+        MakeDraggable(caption);
+        MakeDraggable(bar);
         minimize.Click += delegate { WindowState = FormWindowState.Minimized; };
         maximize.Click += delegate { ToggleMaximize(); }; close.Click += delegate { Close(); };
         TextChanged += delegate { caption.Text = Text; };
         RefreshChromeLanguage();
     }
-    protected override void OnShown(EventArgs e) {ThemeManager.Apply(this);base.OnShown(e);}
+    protected void MakeDraggable(Control surface)
+    {
+        surface.MouseDown += BeginDrag;
+        surface.DoubleClick += (_, _) => ToggleMaximize();
+    }
+    protected override void OnLoad(EventArgs e)
+    {
+        if (TopLevel && Modal && Design.Animate && StartPosition != FormStartPosition.Manual)
+        {
+            Opacity = 0.83;
+            long began = Environment.TickCount64;
+            var fade = new Timer { Interval = Design.SlideFrame };
+            fade.Tick += (_,_) => {
+                double t = Math.Min(1, (Environment.TickCount64 - began) / (double)Design.FeedbackDuration);
+                Opacity = 1 - 0.17 * (1-t)*(1-t);
+                if (t >= 1) fade.Stop();
+            };
+            Disposed += (_,_) => fade.Dispose();
+            fade.Start();
+        }
+        minimize.Visible = MinimizeBox;
+        maximize.Visible = MaximizeBox;
+        base.OnLoad(e);
+    }
+    protected override void OnShown(EventArgs e) {
+        if (TopLevel) {
+            var area = Screen.FromControl(this).WorkingArea;
+            MinimumSize = new Size(Math.Min(MinimumSize.Width, area.Width), Math.Min(MinimumSize.Height, area.Height));
+            Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            if (StartPosition != FormStartPosition.Manual)
+                Location = new Point(Math.Clamp(Left, area.Left, area.Right - Width), Math.Clamp(Top, area.Top, area.Bottom - Height));
+        }
+        ThemeManager.Apply(this);base.OnShown(e);
+    }
     internal void RefreshChromeLanguage() {
         minimize.AccessibleName = L.T("Свернуть"); maximize.AccessibleName = L.T("Развернуть / восстановить"); close.AccessibleName = L.T("Закрыть");
     }
@@ -40,7 +75,7 @@ class DarkForm : Form {
         ReleaseCapture(); SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);
     }
     protected override CreateParams CreateParams {
-        get { var cp=base.CreateParams; cp.Style = (cp.Style & ~0x00C40000) | 0x80000 | 0x20000 | 0x10000; return cp; }
+        get { var cp=base.CreateParams; cp.Style = (cp.Style & ~0x00C70000) | 0x80000 | (MinimizeBox ? 0x20000 : 0) | (MaximizeBox ? 0x10000 : 0); return cp; }
     }
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int size);
     protected override void OnHandleCreated(EventArgs e) {
@@ -75,10 +110,11 @@ class DarkForm : Form {
         using(var dialog=new DarkForm { Text="PoolDesk", Size=new Size(680,360), MinimumSize=new Size(540,280),
             StartPosition=FormStartPosition.CenterParent, Font=new Font("Segoe UI Variable Text",10) }) {
             var text=new RichTextBox { Dock=DockStyle.Fill, ReadOnly=true, DetectUrls=true, BorderStyle=BorderStyle.None,
-                BackColor=Color.FromArgb(25,30,41), ForeColor=Color.FromArgb(237,241,249), Font=dialog.Font, Text=L.Translate(message) };
+                BackColor=Color.FromArgb(25,30,41), ForeColor=Color.FromArgb(237,241,249), Font=dialog.Font, Text=message };
             var ok=new Button { Text=L.T("Хорошо"), Dock=DockStyle.Bottom, Height=42, BackColor=Color.FromArgb(174,158,255), ForeColor=Color.FromArgb(16,19,27), FlatStyle=FlatStyle.Flat };
             ok.FlatAppearance.BorderSize=0; ok.Click+=delegate { dialog.Close(); };
             dialog.Body.Padding=new Padding(16); dialog.Body.Controls.Add(text); dialog.Body.Controls.Add(ok); dialog.AcceptButton=ok; dialog.CancelButton=ok;
+            ThemeManager.Mark(ok, Tone.Accent); ThemeManager.Apply(dialog);
             dialog.ShowDialog(owner);
         }
     }
@@ -89,14 +125,20 @@ class CaptionButton : Button {
         this.kind=kind; Width=46; Height=36; Margin=Padding.Empty; FlatStyle=FlatStyle.Flat;
         FlatAppearance.BorderSize=0; BackColor=Color.FromArgb(20,24,34); ForeColor=Color.FromArgb(215,224,240);
         FlatAppearance.MouseOverBackColor=kind==2 ? Color.FromArgb(184,54,72) : Color.FromArgb(45,53,70);
-        TabStop=true;
+        TabStop=false;
     }
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);
         float scale=DeviceDpi/96f; float x=Width/2f,y=Height/2f,r=5*scale;
         using(var pen=new Pen(ForeColor,Math.Max(1,scale))) {
             if(kind==0) e.Graphics.DrawLine(pen,x-r,y+3*scale,x+r,y+3*scale);
-            if(kind==1) e.Graphics.DrawRectangle(pen,x-r,y-r,2*r,2*r);
+            if(kind==1) {
+                if (FindForm()?.WindowState == FormWindowState.Maximized) {
+                    e.Graphics.DrawRectangle(pen,x-r,y-r+2*scale,2*r-2*scale,2*r-2*scale);
+                    e.Graphics.DrawLines(pen, new[] { new PointF(x-r+2*scale,y-r+2*scale), new PointF(x-r+2*scale,y-r), new PointF(x+r,y-r), new PointF(x+r,y+r-2*scale), new PointF(x+r-2*scale,y+r-2*scale) });
+                }
+                else e.Graphics.DrawRectangle(pen,x-r,y-r,2*r,2*r);
+            }
             if(kind==2) { e.Graphics.DrawLine(pen,x-r,y-r,x+r,y+r); e.Graphics.DrawLine(pen,x+r,y-r,x-r,y+r); }
         }
     }
