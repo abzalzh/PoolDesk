@@ -183,11 +183,15 @@ partial class TestRunner
     static int VerifyUpdater()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(4));
-        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("PoolDesk/" + BuildInfo.Version);
-        using var doc = Run(InputPolicy.Json(client, "https://api.github.com/repos/abzalzh/PoolDesk/releases/tags/v2.3.0", timeout.Token));
+        using var api = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        api.DefaultRequestHeaders.UserAgent.ParseAdd("PoolDesk/" + BuildInfo.Version);
+        if (Environment.GetEnvironmentVariable("GH_TOKEN") is string token && token.Length > 0)
+            api.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        using var doc = Run(InputPolicy.Json(api, "https://api.github.com/repos/abzalzh/PoolDesk/releases/tags/v2.3.0", timeout.Token));
         var release = Updates.Parse(doc.RootElement, "1.1.2");
         Check(release?.Version == "2.3.0", "missing release fixture");
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("PoolDesk/" + BuildInfo.Version);
         var file = Run(Updates.Download(client,release,null,timeout.Token));
         Check(InstallHistory.Sha(file) == "4EE1B3954FAD8EF00257F69CF614E1120A76AD92961FD3E5EE039887005E0E61","installer digest");
         Console.WriteLine("PASS GitHub metadata and pinned Setup SHA-256 via PoolDesk updater");
