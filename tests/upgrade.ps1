@@ -7,11 +7,33 @@ if ($LASTEXITCODE -or (Get-FileHash $old).Hash -ne '4EE1B3954FAD8EF00257F69CF614
 $probe = Join-Path $env:RUNNER_TEMP 'PoolDesk update download'
 dotnet run --project tests/PoolDesk.Tests.csproj -c Release --no-build -- $probe --verify-updater
 if ($LASTEXITCODE) { throw 'PoolDesk update download verification failed' }
+function Invoke-PoolDeskSetup([string]$setup, [string[]]$arguments, [string]$label) {
+    $log = Join-Path $env:RUNNER_TEMP ("setup-" + ($label -replace '[^a-zA-Z0-9._-]', '-') + '.log')
+    $proc = Start-Process $setup -ArgumentList ($arguments + @(('/LOG="{0}"' -f $log))) -WindowStyle Hidden -PassThru
+    try {
+        if (-not $proc.WaitForExit(180000)) { throw "Installer timed out ($label)" }
+        $proc.WaitForExit()
+        $proc.Refresh()
+        if ($proc.ExitCode -ne 0) { throw "Installer failed ($label) with exit code $($proc.ExitCode)" }
+    } catch {
+        if (Test-Path -LiteralPath $log) {
+            Write-Output "--- Setup log ($label) ---"
+            Get-Content -LiteralPath $log -Tail 40 | ForEach-Object { Write-Output $_ }
+        }
+        throw
+    } finally {
+        if ($proc -and -not $proc.HasExited) {
+            try { $proc.Kill($true) } catch {}
+            $proc.WaitForExit(5000) | Out-Null
+        }
+        if ($proc) { $proc.Dispose() }
+    }
+}
 $folder = Join-Path $env:RUNNER_TEMP 'PoolDesk 2.3 upgrade'
 $options = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS','/MERGETASKS=!vcruntime,!desktopicon',('/DIR="{0}"' -f $folder))
 $installed = Join-Path $folder 'PoolDesk.exe'
-$prev = Start-Process $old -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
-if ($prev.ExitCode -or (Get-Item $installed).VersionInfo.ProductVersion -notlike '2.3.0*') { throw '2.3.0 installation failed' }
+Invoke-PoolDeskSetup $old $options '2.3.0'
+if ((Get-Item $installed).VersionInfo.ProductVersion -notlike '2.3.0*') { throw '2.3.0 installation failed' }
 
 $profileDir = Join-Path $env:LOCALAPPDATA 'PoolDesk'
 $game = Join-Path $env:RUNNER_TEMP 'Fixture Game'
@@ -33,27 +55,44 @@ $slotId = [guid]::NewGuid().ToString('N')
 @{ Id=$id; State='Completed'; Name='Cup'; Root=$game; Collection='A&B' } | ConvertTo-Json | Set-Content "$profileDir/Jobs/$id.json"
 $files = @(Get-ChildItem $profileDir -Recurse -File) + @(Get-Item "$game/collection.db")
 $before = $files | Get-FileHash
+# Prevent older builds (e.g. 2.5.0) from opening a modal update prompt when a newer Latest release already exists on GitHub.
+# Updater metadata and Setup SHA-256 verification are already exercised by --verify-updater above.
+Set-Content "$profileDir/last-check.txt" ([DateTime]::UtcNow.ToString('O'))
 function Test-PoolDeskWindow([string]$app, [string]$version, [string]$kind) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $proc = Start-Process $app -WindowStyle Hidden -PassThru
-    $until = [DateTime]::UtcNow.AddSeconds(60)
-    do {
-        Start-Sleep -Milliseconds 50
-        $proc.Refresh()
-        if ($proc.HasExited) { throw "Unexpected exit of $app" }
-    } until ($proc.MainWindowTitle -like "PoolDesk $version*" -or [DateTime]::UtcNow -gt $until)
-    if ($proc.MainWindowTitle -notlike "PoolDesk $version*") { throw 'Main window did not appear' }
-    $timer.Stop()
-    Write-Output "WINDOW $version $kind $($timer.ElapsedMilliseconds) ms"
-    Start-Sleep -Milliseconds 1500
-    if (-not $proc.CloseMainWindow() -or -not $proc.WaitForExit(15000) -or $proc.ExitCode) { throw 'Application did not exit cleanly' }
-    $proc.Dispose()
+    try {
+        $until = [DateTime]::UtcNow.AddSeconds(60)
+        do {
+            Start-Sleep -Milliseconds 50
+            $proc.Refresh()
+            if ($proc.HasExited) { throw "Unexpected exit of $app ($($proc.ExitCode))" }
+        } until ($proc.MainWindowTitle -like "PoolDesk $version*" -or [DateTime]::UtcNow -gt $until)
+        if ($proc.MainWindowTitle -notlike "PoolDesk $version*") { throw "Main window did not appear ($version $kind; title='$($proc.MainWindowTitle)')" }
+        $timer.Stop()
+        Write-Output "WINDOW $version $kind $($timer.ElapsedMilliseconds) ms"
+        Start-Sleep -Milliseconds 1500
+        $closed = $proc.CloseMainWindow()
+        $exited = $closed -and $proc.WaitForExit(15000)
+        if ($exited) { $proc.WaitForExit(); $proc.Refresh() }
+        if (-not $exited -or $proc.ExitCode -ne 0) {
+            $proc.Refresh()
+            throw "Application did not exit cleanly ($version $kind; closed=$closed; exited=$($proc.HasExited); title='$($proc.MainWindowTitle)')"
+        }
+    } finally {
+        if ($proc -and -not $proc.HasExited) {
+            try { $proc.Kill($true) } catch {}
+            $proc.WaitForExit(5000) | Out-Null
+        }
+        if ($proc) { $proc.Dispose() }
+    }
 }
+$currentSetup = (Resolve-Path -LiteralPath "./artifacts/PoolDesk-$env:RELEASE_VERSION-Setup.exe").Path
 Test-PoolDeskWindow $installed '2.3.0' 'installed'
-$next = Start-Process "./artifacts/PoolDesk-$env:RELEASE_VERSION-Setup.exe" -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
+Invoke-PoolDeskSetup $currentSetup $options "upgrade-2.3.0-to-$env:RELEASE_VERSION"
 $portable = Join-Path $env:RUNNER_TEMP 'PoolDesk ZIP'
 Expand-Archive "./artifacts/PoolDesk-$env:RELEASE_VERSION-win-x64.zip" -DestinationPath $portable
-if ($next.ExitCode -or (Get-FileHash $installed).Hash -ne (Get-FileHash "$portable/PoolDesk.exe").Hash) { throw 'Setup / portable mismatch' }
+if ((Get-FileHash $installed).Hash -ne (Get-FileHash "$portable/PoolDesk.exe").Hash) { throw 'Setup / portable mismatch' }
 Test-PoolDeskWindow $installed $env:RELEASE_VERSION 'installed'
 Test-PoolDeskWindow "$portable/PoolDesk.exe" $env:RELEASE_VERSION 'zip'
 foreach ($item in $before) { if ($item.Hash -ne (Get-FileHash -LiteralPath $item.Path).Hash) { throw "Upgrade changed $($item.Path)" } }
@@ -63,11 +102,11 @@ Write-Output "Verified 2.3.0 upgrade, ZIP and Setup launch, and profile and coll
 $previous = Join-Path $env:RUNNER_TEMP 'PoolDesk-2.5.0-Setup.exe'
 gh release download v2.5.0 --pattern 'PoolDesk-2.5.0-Setup.exe' --dir $env:RUNNER_TEMP
 if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $previous).Hash -ne 'B02D32E1F9A7C6F068919F206984B03B345DFAC92226103BD708661F1786775B') { throw '2.5.0 setup verification failed' }
-$prev = Start-Process $previous -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
-if ($prev.ExitCode -or (Get-Item $installed).VersionInfo.ProductVersion -notlike '2.5.0*') { throw '2.5.0 installation failed' }
+Invoke-PoolDeskSetup $previous $options '2.5.0'
+if ((Get-Item $installed).VersionInfo.ProductVersion -notlike '2.5.0*') { throw '2.5.0 installation failed' }
 Test-PoolDeskWindow $installed '2.5.0' 'installed'
-$next = Start-Process "./artifacts/PoolDesk-$env:RELEASE_VERSION-Setup.exe" -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
-if ($next.ExitCode -or (Get-FileHash $installed).Hash -ne (Get-FileHash "$portable/PoolDesk.exe").Hash) { throw '2.5.0 upgrade binary mismatch' }
+Invoke-PoolDeskSetup $currentSetup $options "upgrade-2.5.0-to-$env:RELEASE_VERSION"
+if ((Get-FileHash $installed).Hash -ne (Get-FileHash "$portable/PoolDesk.exe").Hash) { throw '2.5.0 upgrade binary mismatch' }
 Test-PoolDeskWindow $installed $env:RELEASE_VERSION 'upgrade'
 foreach ($item in $before) { if ($item.Hash -ne (Get-FileHash -LiteralPath $item.Path).Hash) { throw "2.5.0 upgrade changed $($item.Path)" } }
 Write-Output "Verified 2.5.0 upgrade, settings, project, history, jobs and collection bytes."
